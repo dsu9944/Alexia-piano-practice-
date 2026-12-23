@@ -14,6 +14,7 @@ export const PIECES: Piece[] = [
   { id: 'minuet-3-rh', title: 'Minuet 3 in Gm, BWV 822 — Right Hand', youtubeId: 'QwMvQeTwvQQ', composer: 'Bach' },
   { id: 'minuet-3-both', title: 'Minuet 3 in Gm, BWV 822 — Both Hands', youtubeId: 'ZMU1HkJEuls', composer: 'Bach' },
   { id: 'cradle-song-rh', title: 'Cradle Song — Right Hand', youtubeId: 'oqIpwnvFUBU' },
+  { id: 'cradle-song-lh', title: 'Cradle Song — Left Hand', youtubeId: 'DuzVHuwImXU' },
   { id: 'cradle-song-both', title: 'Cradle Song — Both Hands', youtubeId: 'cbGNBYjUS7M' },
   { id: 'arietta-rh', title: 'Arietta — Right Hand', youtubeId: 'qMH2T3buuE0', composer: 'Mozart' },
   { id: 'arietta-both', title: 'Arietta — Both Hands', youtubeId: 'v16VTzugoe8', composer: 'Mozart' },

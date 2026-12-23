@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CradleSongPractice } from './components/CradleSongPractice'
+import { HandChunks } from './components/HandChunks'
+import { TemplateExport } from './components/TemplateExport'
+import { templateKeyForPiece } from './lib/chunkKeys'
 import { PieceNotes } from './components/PieceNotes'
 import { PiecePicker } from './components/PiecePicker'
 import { PracticeSections } from './components/PracticeSections'
@@ -8,7 +11,7 @@ import { Recorder } from './components/Recorder'
 import { TakePlayer, type TakePlayerHandle } from './components/TakePlayer'
 import { TakesList } from './components/TakesList'
 import { YouTubePlayer, type YouTubePlayerHandle } from './components/YouTubePlayer'
-import { PIECES } from './data/pieces'
+import { PIECES, getSongTitle } from './data/pieces'
 import {
   countTakesByPiece,
   deleteTake,
@@ -42,6 +45,7 @@ export default function App() {
 
   const [ready, setReady] = useState(false)
   const [piece, setPiece] = useState<Piece>(() => PIECES[0])
+  const [cradleHand, setCradleHand] = useState<'lh' | 'rh' | 'both'>('both')
   const [takes, setTakes] = useState<Take[]>([])
   const [selectedTake, setSelectedTake] = useState<Take | null>(null)
   const [notes, setNotes] = useState('')
@@ -68,8 +72,11 @@ export default function App() {
       } finally {
         if (!cancelled) {
           const rawId = getSelectedPieceId()
-          const wantedId = isCradleSongId(rawId) ? 'cradle-song' : rawId
+          const wantedId = isCradleSongId(rawId) ? 'cradle-song' : (rawId ?? PIECES[0].id)
           const selected = PIECES.find((p) => p.id === wantedId) ?? PIECES[0]
+          if (isCradleSongId(rawId) && rawId) {
+            setCradleHand(rawId.endsWith('-lh') ? 'lh' : rawId.endsWith('-rh') ? 'rh' : 'both')
+          }
           setPiece(selected)
           setReady(true)
         }
@@ -84,7 +91,7 @@ export default function App() {
     try {
       setLoadError(null)
       const list =
-        pieceId === 'cradle-song' ? await getCradleTakes() : await getTakesForPiece(pieceId)
+        isCradleSongId(pieceId) ? await getCradleTakes() : await getTakesForPiece(pieceId)
       setTakes(list)
       setSelectedTake((prev) => {
         if (preferTakeId) {
@@ -121,15 +128,31 @@ export default function App() {
 
   useEffect(() => {
     if (!ready) return
-    setSelectedPieceId(piece.id)
+    setSelectedPieceId(
+      piece.id === 'cradle-song' && cradleHand !== 'both' ? `cradle-song-${cradleHand}` : piece.id,
+    )
     void refreshTakes(piece.id)
-    const notesPromise = piece.id === 'cradle-song' ? getCradleNotes() : getPieceNotes(piece.id)
+    const notesPromise = isCradleSongId(piece.id) ? getCradleNotes() : getPieceNotes(piece.id)
     void notesPromise.then((n) => setNotes(n?.text ?? ''))
-  }, [ready, piece.id, refreshTakes])
+  }, [ready, piece.id, cradleHand, refreshTakes])
 
   const handleSelectPiece = (p: Piece) => {
+    if (isCradleSongId(p.id)) {
+      // Keep the Cradle Song data key ('cradle-song'); remember which hand video was chosen.
+      if (p.id !== 'cradle-song') {
+        setCradleHand(p.id.endsWith('-lh') ? 'lh' : p.id.endsWith('-rh') ? 'rh' : 'both')
+      }
+      const shared = PIECES.find((x) => x.id === 'cradle-song') ?? p
+      setPiece(shared)
+      setSelectedTake(null)
+      return
+    }
     setPiece(p)
     setSelectedTake(null)
+  }
+
+  const handleCradleHandChange = (h: 'lh' | 'rh' | 'both') => {
+    setCradleHand(h)
   }
 
   const handleSaveTake = async (blob: Blob, durationMs: number) => {
@@ -142,7 +165,6 @@ export default function App() {
       notes: '',
     }
     await saveTake(take)
-    // Auto-select the new take so Practice sections Alexia controls + takeRef wire immediately.
     await refreshTakes(piece.id, take.id)
     setSelectedTake(take)
   }
@@ -163,30 +185,11 @@ export default function App() {
     void savePieceNotes(piece.id, text)
   }
 
-  const isCradleSong = piece.id === 'cradle-song'
+  const isCradleSong = isCradleSongId(piece.id)
+  const displayTitle = getSongTitle(piece.id)
 
   return (
     <div className="app">
-      <header className="hero">
-        <div>
-          <p className="eyebrow">Suzuki Piano School · Book 2</p>
-          <h1>Alexia Piano Practice</h1>
-          {isCradleSong ? (
-            <p className="tagline">
-              Listen to the Cradle Song video and play along: pick a chunk, then Listen, Left hand,
-              Right hand and Both hands, 5 or 10 times each. All on this device — no account, no auto
-              scoring.
-            </p>
-          ) : (
-            <p className="tagline">
-              Record Alexia’s take, mark her section times against the saved YouTube template, and
-              compare by ear. Joe can add Stars and Stickers. All on this device — no account, no auto
-              scoring.
-            </p>
-          )}
-        </div>
-      </header>
-
       {migrateNote && (
         <p className="hint" role="status" style={{ margin: '0 0 0.75rem' }}>
           {migrateNote}
@@ -202,17 +205,26 @@ export default function App() {
         </div>
       )}
 
-      <PiecePicker selectedId={piece.id} onSelect={handleSelectPiece} />
+      <PiecePicker
+        selectedId={
+          piece.id === 'cradle-song' && cradleHand !== 'both' ? `cradle-song-${cradleHand}` : piece.id
+        }
+        onSelect={handleSelectPiece}
+      />
 
       <main className="main">
         <div className="piece-heading">
-          <h2>{piece.title}</h2>
+          <h2>{displayTitle}</h2>
           {piece.composer && <p className="composer">{piece.composer}</p>}
         </div>
 
         {isCradleSong ? (
           <>
-            <CradleSongPractice />
+            <CradleSongPractice
+              selectedHand={cradleHand}
+              onHandChange={handleCradleHandChange}
+              hideHandSwitcher
+            />
             <PieceNotes value={notes} onChange={handleNotesChange} />
             <details className="cradle-older-recordings card">
               <summary className="cradle-older-summary">
@@ -236,6 +248,36 @@ export default function App() {
           </>
         ) : (
           <>
+
+            <div className="youtube-reference card">
+              <YouTubePlayer
+                ref={youtubeRef}
+                youtubeId={piece.youtubeId}
+                title={piece.title}
+                hint="Pause where a tricky bar or line starts and ends, then mark it under Chunks."
+              />
+            </div>
+
+            <HandChunks
+              key={piece.id}
+              pieceId={piece.id}
+              templateKey={templateKeyForPiece(piece.id).key}
+              youtubeRef={youtubeRef}
+              handLabel={
+                piece.id.endsWith('-lh')
+                  ? 'Left hand'
+                  : piece.id.endsWith('-rh')
+                    ? 'Right hand'
+                    : piece.id.endsWith('-both')
+                      ? 'Both hands'
+                      : 'this video'
+              }
+            />
+
+            <details className="older-tools card">
+              <summary className="older-tools-summary">
+                Recording, takes &amp; practice sections
+              </summary>
             <Recorder onSave={handleSaveTake} />
 
             <PracticeSections
@@ -285,20 +327,12 @@ export default function App() {
             <TakePlayer ref={takePlayerRef} take={selectedTake} />
 
             <PieceNotes value={notes} onChange={handleNotesChange} />
-
-            <details className="youtube-reference card">
-              <summary className="youtube-reference-summary">
-                YouTube reference (for cutting template)
-              </summary>
-              <p className="hint youtube-reference-hint">
-                Optional — open when marking or tweaking the piece’s YouTube template. Daily practice can
-                stay on record + Alexia times.
-              </p>
-              <YouTubePlayer ref={youtubeRef} youtubeId={piece.youtubeId} title={piece.title} />
             </details>
           </>
         )}
       </main>
+
+      <TemplateExport />
 
       <footer className="footer">
         <p>

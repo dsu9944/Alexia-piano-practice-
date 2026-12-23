@@ -1,3 +1,4 @@
+import { builtInChunks } from '../data/chunkTemplates'
 import type {
   PieceNotes,
   PiecePracticeSections,
@@ -23,7 +24,6 @@ interface TakeRecord {
   durationMs: number
   blob?: Blob
   notes: string
-  /** Legacy fields — ignored by the ear-compare UI. */
   analysisJson?: string
   referenceBlob?: Blob
   referenceFileName?: string
@@ -266,10 +266,6 @@ export async function getTakeSectionTimesMany(
   })
 }
 
-/**
- * Write take section times. Merges with any existing stars/stickers so time-only
- * saves never wipe gamification fields.
- */
 export async function saveTakeSectionTimes(row: TakeSectionTimes): Promise<void> {
   const db = await openDb()
   return new Promise((resolve, reject) => {
@@ -299,7 +295,6 @@ export async function saveTakeSectionTimes(row: TakeSectionTimes): Promise<void>
   })
 }
 
-/** Patch stars / stickers on a take without touching section times. */
 export async function patchTakeGamification(
   takeId: string,
   patch: {
@@ -363,16 +358,9 @@ export function setSelectedPieceId(pieceId: string): void {
   }
 }
 
-/** One-time pieceId remaps after list rename (localStorage flag). */
 const MIGRATE_FLAG = 'alexia-piano-id-migrate-v1'
 
-/**
- * Legacy / transient ids → current piece ids.
- * - Early pieces: restore base ids; copy from accidental *-both if needed.
- * - minuet-2 (pre-split): → minuet-2-both.
- */
 export const PIECE_ID_MIGRATE: Record<string, string> = {
-  // Accidental early *-both / *-rh from the brief full RH+Both list → restored base ids
   'ecossaise-both': 'ecossaise',
   'ecossaise-rh': 'ecossaise',
   'short-story-both': 'short-story',
@@ -381,11 +369,9 @@ export const PIECE_ID_MIGRATE: Record<string, string> = {
   'happy-farmer-rh': 'happy-farmer',
   'minuet-1-both': 'minuet-1',
   'minuet-1-rh': 'minuet-1',
-  // Pre-split Minuet 2 → both-hands
   'minuet-2': 'minuet-2-both',
 }
 
-/** Base id for a *-both / *-rh / *-lh current id (PracticeSections empty fallback). */
 export function legacyBasePieceId(pieceId: string): string | null {
   if (pieceId.endsWith('-both')) return pieceId.slice(0, -'-both'.length)
   if (pieceId.endsWith('-rh')) return pieceId.slice(0, -'-rh'.length)
@@ -427,11 +413,6 @@ export type PieceIdMigrateResult = {
   remappedSelected: boolean
 }
 
-/**
- * One-time migration: remap / copy IndexedDB rows keyed by legacy pieceIds.
- * Safe to call every boot — no-ops after localStorage flag is set.
- * Uses read-all then write-all transactions to avoid IDB auto-commit races.
- */
 export async function migratePieceIdsOnce(): Promise<PieceIdMigrateResult> {
   const empty: PieceIdMigrateResult = {
     ran: false,
@@ -455,7 +436,6 @@ export async function migratePieceIdsOnce(): Promise<PieceIdMigrateResult> {
 
   const db = await openDb()
 
-  // --- practiceSections: copy old → new when new missing ---
   if (db.objectStoreNames.contains(PRACTICE_SECTIONS_STORE)) {
     const all = await new Promise<PiecePracticeSections[]>((resolve, reject) => {
       const tx = db.transaction(PRACTICE_SECTIONS_STORE, 'readonly')
@@ -485,7 +465,6 @@ export async function migratePieceIdsOnce(): Promise<PieceIdMigrateResult> {
     }
   }
 
-  // --- takes: update pieceId in place ---
   if (db.objectStoreNames.contains(TAKES_STORE)) {
     const all = await new Promise<TakeRecord[]>((resolve, reject) => {
       const tx = db.transaction(TAKES_STORE, 'readonly')
@@ -509,7 +488,6 @@ export async function migratePieceIdsOnce(): Promise<PieceIdMigrateResult> {
     }
   }
 
-  // --- notes: copy old → new when new empty ---
   if (db.objectStoreNames.contains(NOTES_STORE)) {
     const all = await new Promise<PieceNotes[]>((resolve, reject) => {
       const tx = db.transaction(NOTES_STORE, 'readonly')
@@ -539,7 +517,6 @@ export async function migratePieceIdsOnce(): Promise<PieceIdMigrateResult> {
     }
   }
 
-  // --- pieceSectionMap (legacy): remap pieceId ---
   if (db.objectStoreNames.contains(SECTION_MAP_STORE)) {
     type SectionMapRow = { id: string; pieceId: string } & Record<string, unknown>
     const all = await new Promise<SectionMapRow[]>((resolve, reject) => {
@@ -580,16 +557,10 @@ export async function migratePieceIdsOnce(): Promise<PieceIdMigrateResult> {
   }
 }
 
-/**
- * Load practice sections; if empty, try legacy id once and copy forward.
- * Never overwrite a piece that already has sections (e.g. minuet-2-both must
- * not be emptied by a fallback to legacy minuet-2).
- */
 export async function getPiecePracticeSectionsWithLegacyFallback(
   pieceId: string,
 ): Promise<{ row: PiecePracticeSections | null; restoredFromLegacy: boolean }> {
   const row = await getPiecePracticeSections(pieceId)
-  // Only fall back when current has no sections — never overwrite existing templates.
   if (row?.sections?.length) {
     return { row, restoredFromLegacy: false }
   }
@@ -624,21 +595,18 @@ export async function getPiecePracticeSectionsWithLegacyFallback(
   return { row: copied, restoredFromLegacy: true }
 }
 
-/** Shared Cradle Song sections key (one set of chunks for Left / Right / Both videos). */
 export const CRADLE_SONG_ID = 'cradle-song'
-/** Old per-hand Cradle Song piece ids (sections/takes saved under these are kept as-is). */
 export const CRADLE_LEGACY_IDS = ['cradle-song-rh', 'cradle-song-both', 'cradle-song-lh']
 
 export function isCradleSongId(pieceId: string | null | undefined): boolean {
-  return pieceId === CRADLE_SONG_ID || (!!pieceId && CRADLE_LEGACY_IDS.includes(pieceId))
+  if (!pieceId) return false
+  return (
+    pieceId === CRADLE_SONG_ID ||
+    CRADLE_LEGACY_IDS.includes(pieceId) ||
+    pieceId.startsWith('cradle-song::')
+  )
 }
 
-/**
- * Load the shared Cradle Song sections (key 'cradle-song').
- * If none saved yet, return a read-only copy of sections saved earlier under one of the
- * per-hand ids (right, both, then left). Originals are never modified or deleted, and
- * nothing is written until the sections are saved from the Cradle Song view.
- */
 export async function getCradlePracticeSections(): Promise<{
   row: PiecePracticeSections | null
   seededFrom: string | null
@@ -657,7 +625,43 @@ export async function getCradlePracticeSections(): Promise<{
   return { row: existing ?? null, seededFrom: null }
 }
 
-/** Takes saved under any Cradle Song id (shared id + old per-hand ids), newest first. Read-only. */
+export async function getCradleHandPracticeSections(
+  hand: 'lh' | 'rh' | 'both',
+): Promise<{ row: PiecePracticeSections | null; seededFrom: string | null }> {
+  const perHandKey = `cradle-song::${hand}`
+  const existing = await getPiecePracticeSections(perHandKey)
+  const builtIn = builtInChunks(perHandKey)
+  // Browser-saved chunks for this hand win; built-in chunks added later in the app's data
+  // file still appear unless they were deleted in this browser.
+  if (existing) {
+    const ids = new Set(existing.sections.map((x) => x.id))
+    const removed = new Set(existing.removedBuiltInIds ?? [])
+    const extra = (builtIn ?? []).filter((x) => !ids.has(x.id) && !removed.has(x.id))
+    return {
+      row: { ...existing, sections: [...existing.sections, ...extra] },
+      seededFrom: null,
+    }
+  }
+  if (builtIn) {
+    return {
+      row: { pieceId: perHandKey, sections: builtIn, updatedAt: 0 },
+      seededFrom: 'built-in',
+    }
+  }
+  const shared = await getCradlePracticeSections()
+  if (shared.row?.sections?.length) {
+    return {
+      row: {
+        pieceId: perHandKey,
+        sections: shared.row.sections.map((s) => ({ ...s })),
+        updatedAt: shared.row.updatedAt,
+      },
+      seededFrom: shared.seededFrom ?? 'cradle-song',
+    }
+  }
+  return { row: null, seededFrom: null }
+}
+
 export async function getCradleTakes(): Promise<Take[]> {
   const lists = await Promise.all(
     [CRADLE_SONG_ID, ...CRADLE_LEGACY_IDS].map((id) => getTakesForPiece(id)),
@@ -672,7 +676,6 @@ export async function getCradleTakes(): Promise<Take[]> {
   return out.sort((a, b) => b.createdAt - a.createdAt)
 }
 
-/** Notes for Cradle Song: shared key first, else notes saved under an old per-hand id (read-only fallback). */
 export async function getCradleNotes(): Promise<PieceNotes | null> {
   const own = await getPieceNotes(CRADLE_SONG_ID)
   if (own?.text) return own
@@ -681,4 +684,15 @@ export async function getCradleNotes(): Promise<PieceNotes | null> {
     if (n?.text) return n
   }
   return own
+}
+
+/** All saved practice-section rows (read-only). Used by Export templates. */
+export async function getAllPiecePracticeSections(): Promise<PiecePracticeSections[]> {
+  const db = await openDb()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(PRACTICE_SECTIONS_STORE, 'readonly')
+    const req = tx.objectStore(PRACTICE_SECTIONS_STORE).getAll()
+    req.onsuccess = () => resolve((req.result as PiecePracticeSections[]) ?? [])
+    req.onerror = () => reject(req.error)
+  })
 }

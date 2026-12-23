@@ -1543,3 +1543,197 @@ input.input-readonly {
   padding: 0.4rem 0.9rem;
   font-size: 0.9rem;
 }
+
+/* —— v2: song hand buttons, chunks, export —— */
+.hand-selector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.hand-btn {
+  flex: 1 1 6.5rem;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.quick-chunk-creator {
+  background: #faf7f1;
+  border: 1px solid #ebe4d8;
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  margin: 0.5rem 0 1rem;
+}
+.quick-chunk-creator h4 {
+  margin: 0 0 0.65rem;
+  font-size: 0.95rem;
+  color: #1e2935;
+}
+.quick-chunk-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: flex-end;
+}
+.quick-chunk-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+.quick-chunk-field.flex-name {
+  flex: 2 1 12rem;
+}
+.quick-chunk-field label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #5a6472;
+}
+.quick-chunk-field input,
+.quick-chunk-input-wrap input {
+  min-height: 44px;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #cfc6b8;
+  border-radius: 10px;
+  font-size: 1rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+.quick-chunk-input-wrap {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+.quick-chunk-input-wrap input {
+  flex: 1;
+  min-width: 3.5rem;
+}
+.quick-chunk-input-wrap .btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.save-chunk-btn {
+  flex: 1 1 100%;
+  min-height: 48px;
+}
+
+.cradle-merged-card {
+  margin-top: 1rem;
+  background: #ffffff;
+  border-color: #e5ded2;
+}
+.cradle-routine-block {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px dashed #d9d1c3;
+}
+.cradle-chip-item {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: #faf7f1;
+  border: 1.5px solid #d0ded8;
+  border-radius: 14px;
+  padding: 0.35rem 0.45rem 0.35rem 0.75rem;
+  max-width: 100%;
+}
+.cradle-chip-item.is-active {
+  border-color: #3d6b7a;
+  background: #e6f1ee;
+}
+.cradle-chip-item .cradle-chip {
+  border: none;
+  background: transparent;
+  padding: 0.2rem 0;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.15rem;
+  cursor: pointer;
+  text-align: left;
+}
+.cradle-chip-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #2c3a35;
+}
+.cradle-chip-times {
+  font-size: 0.75rem;
+  color: #667085;
+}
+.cradle-replay-btn {
+  min-height: 44px;
+  padding: 0.25rem 0.65rem;
+}
+.cradle-chip-item .cradle-editor-delete {
+  min-height: 44px;
+  min-width: 44px;
+}
+.cradle-chunk-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+  padding: 0.55rem 0.85rem;
+  background: #eef6f3;
+  border-radius: 10px;
+}
+.cradle-chunk-summary-bar .hint {
+  margin: 0;
+}
+
+.hand-chunks h3 {
+  margin: 0 0 0.4rem;
+}
+.older-tools-summary,
+.template-export-summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.older-tools > *:not(summary) {
+  margin-top: 0.75rem;
+}
+.template-export {
+  margin-top: 1rem;
+}
+.template-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+.template-export-actions .btn {
+  min-height: 44px;
+}
+.template-export-text {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 480px) {
+  .quick-chunk-field,
+  .quick-chunk-field.flex-name {
+    flex: 1 1 100%;
+  }
+  .hand-btn {
+    flex: 1 1 28%;
+  }
+}
+.hand-btn { white-space: nowrap; padding-left: 0.6rem; padding-right: 0.6rem; }
+.btn.tiny, .cradle-replay-main { min-height: 44px; }
+.cradle-older-summary, .older-tools-summary, .template-export-summary { min-height: 44px; }

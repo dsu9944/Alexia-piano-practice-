@@ -39,6 +39,8 @@ export interface PiecePracticeSections {
   pieceId: string
   sections: PracticeSection[]
   updatedAt: number
+  /** Built-in (bundled) chunk ids deleted in this browser, so they are not shown again here. */
+  removedBuiltInIds?: string[]
 }
 
 /** Alexia take windows keyed by practice section id, plus stars & stickers. */

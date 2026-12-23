@@ -26,6 +26,12 @@ export interface PracticeSection {
   label: string
   youtubeStartSec: number
   youtubeEndSec: number
+  /** Optional per-hand timings for future per-hand YouTube alignment */
+  handTimings?: {
+    rh?: { startSec: number; endSec: number }
+    lh?: { startSec: number; endSec: number }
+    both?: { startSec: number; endSec: number }
+  }
 }
 
 /** Saved YouTube section template for a piece (names + YT times). Alexia times live per take. */

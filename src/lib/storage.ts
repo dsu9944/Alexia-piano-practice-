@@ -623,3 +623,62 @@ export async function getPiecePracticeSectionsWithLegacyFallback(
   }
   return { row: copied, restoredFromLegacy: true }
 }
+
+/** Shared Cradle Song sections key (one set of chunks for Left / Right / Both videos). */
+export const CRADLE_SONG_ID = 'cradle-song'
+/** Old per-hand Cradle Song piece ids (sections/takes saved under these are kept as-is). */
+export const CRADLE_LEGACY_IDS = ['cradle-song-rh', 'cradle-song-both', 'cradle-song-lh']
+
+export function isCradleSongId(pieceId: string | null | undefined): boolean {
+  return pieceId === CRADLE_SONG_ID || (!!pieceId && CRADLE_LEGACY_IDS.includes(pieceId))
+}
+
+/**
+ * Load the shared Cradle Song sections (key 'cradle-song').
+ * If none saved yet, return a read-only copy of sections saved earlier under one of the
+ * per-hand ids (right, both, then left). Originals are never modified or deleted, and
+ * nothing is written until the sections are saved from the Cradle Song view.
+ */
+export async function getCradlePracticeSections(): Promise<{
+  row: PiecePracticeSections | null
+  seededFrom: string | null
+}> {
+  const existing = await getPiecePracticeSections(CRADLE_SONG_ID)
+  if (existing?.sections?.length) return { row: existing, seededFrom: null }
+  for (const key of CRADLE_LEGACY_IDS) {
+    const legacy = await getPiecePracticeSections(key)
+    if (legacy?.sections?.length) {
+      return {
+        row: { pieceId: CRADLE_SONG_ID, sections: legacy.sections.map((s) => ({ ...s })), updatedAt: legacy.updatedAt },
+        seededFrom: key,
+      }
+    }
+  }
+  return { row: existing ?? null, seededFrom: null }
+}
+
+/** Takes saved under any Cradle Song id (shared id + old per-hand ids), newest first. Read-only. */
+export async function getCradleTakes(): Promise<Take[]> {
+  const lists = await Promise.all(
+    [CRADLE_SONG_ID, ...CRADLE_LEGACY_IDS].map((id) => getTakesForPiece(id)),
+  )
+  const seen = new Set<string>()
+  const out: Take[] = []
+  for (const t of lists.flat()) {
+    if (seen.has(t.id)) continue
+    seen.add(t.id)
+    out.push(t)
+  }
+  return out.sort((a, b) => b.createdAt - a.createdAt)
+}
+
+/** Notes for Cradle Song: shared key first, else notes saved under an old per-hand id (read-only fallback). */
+export async function getCradleNotes(): Promise<PieceNotes | null> {
+  const own = await getPieceNotes(CRADLE_SONG_ID)
+  if (own?.text) return own
+  for (const key of CRADLE_LEGACY_IDS) {
+    const n = await getPieceNotes(key)
+    if (n?.text) return n
+  }
+  return own
+}

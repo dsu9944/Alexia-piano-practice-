@@ -10,6 +10,8 @@ import {
 interface Props {
   youtubeId: string
   title: string
+  /** Optional replacement for the hint above the video (Cradle Song's section editor is below). */
+  hint?: string
 }
 
 export interface YouTubePlayerHandle {
@@ -102,7 +104,7 @@ function loadYouTubeApi(): Promise<void> {
 }
 
 export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
-  function YouTubePlayer({ youtubeId, title }, ref) {
+  function YouTubePlayer({ youtubeId, title, hint }, ref) {
     const reactId = useId().replace(/:/g, '')
     const containerId = `yt-player-${reactId}`
     const hostRef = useRef<HTMLDivElement | null>(null)
@@ -355,7 +357,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
       <div className="youtube-wrap">
         <h2 className="sr-only">YouTube reference</h2>
         <p className="hint">
-          Use Play / Pause / Skip to find a bit, then Mark start/end in Practice sections above.
+          {hint ?? 'Use Play / Pause / Skip to find a bit, then Mark start/end in Practice sections above.'}{' '}
           Audio stays on YouTube — nothing is downloaded.
         </p>
         <div className="video-frame">

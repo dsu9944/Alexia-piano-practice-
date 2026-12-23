@@ -16,6 +16,9 @@ export const PIECES: Piece[] = [
   { id: 'cradle-song-rh', title: 'Cradle Song — Right Hand', youtubeId: 'oqIpwnvFUBU' },
   { id: 'cradle-song-lh', title: 'Cradle Song — Left Hand', youtubeId: 'DuzVHuwImXU' },
   { id: 'cradle-song-both', title: 'Cradle Song — Both Hands', youtubeId: 'cbGNBYjUS7M' },
+  // Combined Cradle Song view (one dropdown entry; the three per-hand ids above stay for saved data/titles).
+  { id: 'cradle-song', title: 'Cradle Song', youtubeId: 'cbGNBYjUS7M' },
+
   { id: 'arietta-rh', title: 'Arietta — Right Hand', youtubeId: 'qMH2T3buuE0', composer: 'Mozart' },
   { id: 'arietta-both', title: 'Arietta — Both Hands', youtubeId: 'v16VTzugoe8', composer: 'Mozart' },
   { id: 'hungarian-folk-song-rh', title: 'Hungarian Folk Song — Right Hand', youtubeId: 'U9ctUr_V_bs', composer: 'Bartók' },

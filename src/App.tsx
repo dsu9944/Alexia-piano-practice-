@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { CradleSongPractice } from './components/CradleSongPractice'
 import { PieceNotes } from './components/PieceNotes'
 import { PiecePicker } from './components/PiecePicker'
 import { PracticeSections } from './components/PracticeSections'
@@ -19,6 +20,10 @@ import {
   saveTake,
   setSelectedPieceId,
   updateTakeNotes,
+  CRADLE_LEGACY_IDS,
+  getCradleNotes,
+  getCradleTakes,
+  isCradleSongId,
 } from './lib/storage'
 import type { Piece, Take } from './types'
 import './App.css'
@@ -62,8 +67,9 @@ export default function App() {
         console.error('pieceId migration failed', err)
       } finally {
         if (!cancelled) {
-          const selected =
-            PIECES.find((p) => p.id === getSelectedPieceId()) ?? PIECES[0]
+          const rawId = getSelectedPieceId()
+          const wantedId = isCradleSongId(rawId) ? 'cradle-song' : rawId
+          const selected = PIECES.find((p) => p.id === wantedId) ?? PIECES[0]
           setPiece(selected)
           setReady(true)
         }
@@ -77,7 +83,8 @@ export default function App() {
   const refreshTakes = useCallback(async (pieceId: string, preferTakeId?: string) => {
     try {
       setLoadError(null)
-      const list = await getTakesForPiece(pieceId)
+      const list =
+        pieceId === 'cradle-song' ? await getCradleTakes() : await getTakesForPiece(pieceId)
       setTakes(list)
       setSelectedTake((prev) => {
         if (preferTakeId) {
@@ -89,7 +96,12 @@ export default function App() {
 
       if (list.length === 0) {
         const counts = await countTakesByPiece()
-        const others = Object.entries(counts)
+        const folded: Record<string, number> = {}
+        for (const [id, n] of Object.entries(counts)) {
+          const key = CRADLE_LEGACY_IDS.includes(id) ? 'cradle-song' : id
+          folded[key] = (folded[key] ?? 0) + n
+        }
+        const others = Object.entries(folded)
           .filter(([id, n]) => id !== pieceId && n > 0)
           .map(([id, count]) => ({ id, title: pieceTitle(id), count }))
           .sort((a, b) => b.count - a.count)
@@ -111,7 +123,8 @@ export default function App() {
     if (!ready) return
     setSelectedPieceId(piece.id)
     void refreshTakes(piece.id)
-    void getPieceNotes(piece.id).then((n) => setNotes(n?.text ?? ''))
+    const notesPromise = piece.id === 'cradle-song' ? getCradleNotes() : getPieceNotes(piece.id)
+    void notesPromise.then((n) => setNotes(n?.text ?? ''))
   }, [ready, piece.id, refreshTakes])
 
   const handleSelectPiece = (p: Piece) => {
@@ -150,17 +163,27 @@ export default function App() {
     void savePieceNotes(piece.id, text)
   }
 
+  const isCradleSong = piece.id === 'cradle-song'
+
   return (
     <div className="app">
       <header className="hero">
         <div>
           <p className="eyebrow">Suzuki Piano School · Book 2</p>
           <h1>Alexia Piano Practice</h1>
-          <p className="tagline">
-            Record Alexia’s take, mark her section times against the saved YouTube template, and
-            compare by ear. Joe can add Stars and Stickers. All on this device — no account, no auto
-            scoring.
-          </p>
+          {isCradleSong ? (
+            <p className="tagline">
+              Listen to the Cradle Song video and play along: pick a chunk, then Listen, Left hand,
+              Right hand and Both hands, 5 or 10 times each. All on this device — no account, no auto
+              scoring.
+            </p>
+          ) : (
+            <p className="tagline">
+              Record Alexia’s take, mark her section times against the saved YouTube template, and
+              compare by ear. Joe can add Stars and Stickers. All on this device — no account, no auto
+              scoring.
+            </p>
+          )}
         </div>
       </header>
 
@@ -187,66 +210,94 @@ export default function App() {
           {piece.composer && <p className="composer">{piece.composer}</p>}
         </div>
 
-        <Recorder onSave={handleSaveTake} />
+        {isCradleSong ? (
+          <>
+            <CradleSongPractice />
+            <PieceNotes value={notes} onChange={handleNotesChange} />
+            <details className="cradle-older-recordings card">
+              <summary className="cradle-older-summary">
+                Older recordings &amp; progress profile
+              </summary>
+              <p className="hint" style={{ marginTop: '0.5rem' }}>
+                Existing recordings for Cradle Song stay saved below.
+              </p>
+              <Recorder onSave={handleSaveTake} />
+              <ProgressProfile pieceId={piece.id} takes={takes} refreshKey={gamifyTick} />
+              <TakesList
+                takes={takes}
+                selectedId={selectedTake?.id ?? null}
+                onSelect={setSelectedTake}
+                onDelete={handleDelete}
+                onUpdateNotes={handleTakeNotes}
+                refreshKey={gamifyTick}
+              />
+              <TakePlayer ref={takePlayerRef} take={selectedTake} />
+            </details>
+          </>
+        ) : (
+          <>
+            <Recorder onSave={handleSaveTake} />
 
-        <PracticeSections
-          pieceId={piece.id}
-          takeId={selectedTake?.id ?? null}
-          youtubeRef={youtubeRef}
-          takeRef={takePlayerRef}
-          onGamificationChange={bumpGamify}
-        />
+            <PracticeSections
+              pieceId={piece.id}
+              takeId={selectedTake?.id ?? null}
+              youtubeRef={youtubeRef}
+              takeRef={takePlayerRef}
+              onGamificationChange={bumpGamify}
+            />
 
-        <ProgressProfile pieceId={piece.id} takes={takes} refreshKey={gamifyTick} />
+            <ProgressProfile pieceId={piece.id} takes={takes} refreshKey={gamifyTick} />
 
-        {!loadError && takes.length === 0 && otherPieceCounts.length > 0 && (
-          <div className="recover-hint card" role="status">
-            <p className="hint" style={{ marginBottom: '0.5rem' }}>
-              No takes for this piece — check the piece dropdown. Recordings may be under another piece.
-            </p>
-            <ul className="recover-counts">
-              {otherPieceCounts.map((row) => (
-                <li key={row.id}>
-                  <button
-                    type="button"
-                    className="linkish"
-                    onClick={() => {
-                      const p = PIECES.find((x) => x.id === row.id)
-                      if (p) handleSelectPiece(p)
-                    }}
-                  >
-                    {row.title}
-                  </button>
-                  {' — '}
-                  {row.count} take{row.count === 1 ? '' : 's'}
-                </li>
-              ))}
-            </ul>
-          </div>
+            {!loadError && takes.length === 0 && otherPieceCounts.length > 0 && (
+              <div className="recover-hint card" role="status">
+                <p className="hint" style={{ marginBottom: '0.5rem' }}>
+                  No takes for this piece — check the piece dropdown. Recordings may be under another piece.
+                </p>
+                <ul className="recover-counts">
+                  {otherPieceCounts.map((row) => (
+                    <li key={row.id}>
+                      <button
+                        type="button"
+                        className="linkish"
+                        onClick={() => {
+                          const p = PIECES.find((x) => x.id === row.id)
+                          if (p) handleSelectPiece(p)
+                        }}
+                      >
+                        {row.title}
+                      </button>
+                      {' — '}
+                      {row.count} take{row.count === 1 ? '' : 's'}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <TakesList
+              takes={takes}
+              selectedId={selectedTake?.id ?? null}
+              onSelect={setSelectedTake}
+              onDelete={handleDelete}
+              onUpdateNotes={handleTakeNotes}
+              refreshKey={gamifyTick}
+            />
+            <TakePlayer ref={takePlayerRef} take={selectedTake} />
+
+            <PieceNotes value={notes} onChange={handleNotesChange} />
+
+            <details className="youtube-reference card">
+              <summary className="youtube-reference-summary">
+                YouTube reference (for cutting template)
+              </summary>
+              <p className="hint youtube-reference-hint">
+                Optional — open when marking or tweaking the piece’s YouTube template. Daily practice can
+                stay on record + Alexia times.
+              </p>
+              <YouTubePlayer ref={youtubeRef} youtubeId={piece.youtubeId} title={piece.title} />
+            </details>
+          </>
         )}
-
-        <TakesList
-          takes={takes}
-          selectedId={selectedTake?.id ?? null}
-          onSelect={setSelectedTake}
-          onDelete={handleDelete}
-          onUpdateNotes={handleTakeNotes}
-          refreshKey={gamifyTick}
-        />
-        <TakePlayer ref={takePlayerRef} take={selectedTake} />
-
-        <PieceNotes value={notes} onChange={handleNotesChange} />
-
-        <details className="youtube-reference card">
-          <summary className="youtube-reference-summary">
-            YouTube reference (for cutting template)
-          </summary>
-          <p className="hint youtube-reference-hint">
-            Optional — open when marking or tweaking the piece’s YouTube template. Daily practice can
-            stay on record + Alexia times.
-          </p>
-          <YouTubePlayer ref={youtubeRef} youtubeId={piece.youtubeId} title={piece.title} />
-        </details>
       </main>
 
       <footer className="footer">

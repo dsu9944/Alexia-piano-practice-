@@ -1068,3 +1068,478 @@ input.input-readonly {
   display: inline-block;
   text-decoration: none;
 }
+
+/* —— Cradle Song Combined Practice View —— */
+
+.cradle-practice {
+  background: linear-gradient(165deg, #fffcf7 0%, #f4f8f6 100%);
+  border: 1px solid #d9e5e0;
+}
+
+.cradle-hand-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.cradle-hand-btn {
+  flex: 1 1 9rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.75rem 1rem;
+  border-radius: 14px;
+  border: 2px solid #d0ded8;
+  background: #ffffff;
+  color: #2c3a35;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+  transition: all 0.15s ease-in-out;
+}
+
+.cradle-hand-btn:hover {
+  background: #f0f7f4;
+  border-color: #8bb5a6;
+}
+
+.cradle-hand-btn.is-active {
+  background: #3d6b7a;
+  border-color: #2f5663;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(61, 107, 122, 0.25);
+}
+
+.cradle-hand-icon {
+  font-size: 1.25rem;
+}
+
+.cradle-chunk-picker {
+  margin-top: 1rem;
+  background: #ffffff;
+  border-color: #e5ded2;
+}
+
+.cradle-chunk-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+
+.cradle-chunk-header h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.cradle-type-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.65rem;
+}
+
+.cradle-select {
+  margin-top: 0.25rem;
+}
+
+.cradle-range-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.35rem;
+}
+
+.cradle-range-picker label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.cradle-select-sm {
+  width: auto;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.9rem;
+}
+
+.cradle-whole-hint {
+  margin-top: 0.35rem;
+  margin-bottom: 0;
+  font-weight: 500;
+}
+
+.cradle-routine-card {
+  background: #ffffff;
+  border-color: #d9e5e0;
+}
+
+.cradle-routine-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.cradle-routine-head h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  color: #1e2935;
+}
+
+.cradle-repeat-selector {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.cradle-repeat-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #5a6472;
+  margin-right: 0.2rem;
+}
+
+.cradle-active-banner {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #eaf4f0 0%, #d8ece4 100%);
+  border: 1.5px solid #8ab8a7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+  text-align: center;
+  box-shadow: 0 4px 14px rgba(61, 107, 122, 0.12);
+}
+
+.cradle-active-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.cradle-active-title {
+  font-weight: 800;
+  font-size: 1.1rem;
+  color: #1d483a;
+}
+
+.cradle-active-counter {
+  font-weight: 700;
+  font-size: 1.25rem;
+  color: #2f5a4c;
+}
+
+.cradle-dots {
+  display: flex;
+  gap: 0.4rem;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.cradle-dot {
+  color: #abc4ba;
+  transition: transform 0.15s ease;
+}
+
+.cradle-dot.is-done {
+  color: #2a6b3c;
+}
+
+.cradle-dot.is-current {
+  color: #3d6b7a;
+  transform: scale(1.3);
+}
+
+.cradle-gap-status {
+  margin: 0;
+  font-weight: 700;
+  color: #b45309;
+  font-size: 0.95rem;
+  animation: pulse 1s infinite alternate;
+}
+
+.cradle-stop-btn {
+  margin-top: 0.2rem;
+}
+
+.cradle-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.75rem;
+}
+
+.cradle-step-card {
+  border: 1.5px solid #ebe4d8;
+  border-radius: 12px;
+  padding: 0.75rem 0.85rem;
+  background: #faf7f1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  transition: border-color 0.15s ease;
+}
+
+.cradle-step-card.is-active {
+  border-color: #3d6b7a;
+  background: #f0f6f8;
+}
+
+.cradle-step-card.is-complete {
+  border-color: #7aa39a;
+  background: #f1f8f5;
+}
+
+.cradle-step-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cradle-step-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #7a6e5d;
+}
+
+.cradle-tick {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #2a6b3c;
+  background: #dcfce7;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+}
+
+.cradle-step-card h4 {
+  margin: 0;
+  font-size: 1rem;
+  color: #1e2935;
+}
+
+.cradle-step-card .hint {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.cradle-step-card .btn {
+  margin-top: auto;
+  align-self: start;
+}
+
+.cradle-editor {
+  margin-top: 1rem;
+  background: #faf7f1;
+  border-color: #e5ded2;
+}
+
+.cradle-status {
+  background: #e8f4f0;
+  color: #1d483a;
+  border: 1px solid #c5e2d8;
+}
+
+.cradle-older-recordings {
+  margin-top: 1.5rem;
+}
+
+.cradle-older-summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 1rem;
+  color: #4a5564;
+}
+
+/* —— Cradle Song additions —— */
+.cradle-video-stack {
+  position: relative;
+}
+
+.cradle-video {
+  display: none;
+}
+
+.cradle-video.is-active {
+  display: block;
+}
+
+.cradle-video-label {
+  margin: 0.35rem 0 0.75rem;
+  text-align: center;
+}
+
+.cradle-mode-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.5rem 0;
+}
+
+.cradle-chunk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+
+.cradle-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 3rem;
+  padding: 0.55rem 0.9rem;
+  border-radius: 14px;
+  border: 2px solid #d0ded8;
+  background: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #2c3a35;
+  cursor: pointer;
+}
+
+.cradle-chip.is-active {
+  border-color: #3d6b7a;
+  background: #e6f1ee;
+}
+
+.cradle-chip-steps {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.cradle-mini-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: #d5ddd9;
+}
+
+.cradle-mini-dot.is-done {
+  background: #3f9d6b;
+}
+
+.cradle-repeat-btn {
+  min-width: 3.2rem;
+  min-height: 2.6rem;
+  border-radius: 12px;
+  border: 2px solid #d0ded8;
+  background: #fff;
+  font-size: 1.1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cradle-repeat-btn.is-active {
+  background: #3d6b7a;
+  border-color: #2f5663;
+  color: #fff;
+}
+
+.cradle-dot {
+  display: inline-block;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0.15rem;
+  border-radius: 50%;
+  border: 2px solid #8bb5a6;
+  background: #fff;
+}
+
+.cradle-dot.is-done {
+  background: #3f9d6b;
+  border-color: #3f9d6b;
+}
+
+.cradle-dot.is-current {
+  background: #f2b544;
+  border-color: #d99a25;
+  transform: scale(1.25);
+}
+
+.cradle-dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0.5rem 0;
+}
+
+.cradle-active-counter {
+  font-size: 1.8rem;
+  font-weight: 800;
+}
+
+.cradle-step-btn {
+  min-height: 2.8rem;
+  font-size: 1.05rem;
+  width: 100%;
+}
+
+.cradle-step-card.is-next {
+  outline: 3px solid #f2b544;
+}
+
+.cradle-steps-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0 0;
+}
+
+.cradle-range-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.cradle-older-recordings > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .cradle-hand-btn {
+    flex: 1 1 30%;
+    padding: 0.6rem 0.4rem;
+    font-size: 0.95rem;
+  }
+
+  .cradle-steps-grid {
+    grid-template-columns: 1fr 1fr !important;
+  }
+}
+
+/* Cradle Song section editor: finger-friendly tap targets (about 44px). */
+.cradle-editor .cradle-editor-mark {
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.9rem;
+  margin-top: 0.2rem;
+}
+
+.cradle-editor .cradle-editor-delete {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.4rem 0.6rem;
+  font-size: 1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cradle-editor .section-edit-top .btn.tiny.secondary {
+  min-height: 44px;
+  padding: 0.4rem 0.9rem;
+  font-size: 0.9rem;
+}

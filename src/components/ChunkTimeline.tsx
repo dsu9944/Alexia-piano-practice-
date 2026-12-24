@@ -13,6 +13,7 @@ interface Props {
   selectedId: string | null
   onSelectChunk: (section: PracticeSection) => void
   onDeleteChunk?: (section: PracticeSection) => void
+  onUndoDelete?: (section: PracticeSection, index: number) => void
   /** Player(s) for the video on screen. For Cradle Song pass the player of the hand video being shown. */
   getPlayer: () => YouTubePlayerHandle | null
   /** Changes when the video on screen changes (e.g. hand switch), so the duration is read again. */
@@ -38,6 +39,7 @@ export function ChunkTimeline({
   selectedId,
   onSelectChunk,
   onDeleteChunk,
+  onUndoDelete,
   getPlayer,
   videoKey,
   mode = 'single',
@@ -48,6 +50,25 @@ export function ChunkTimeline({
   const [currentTime, setCurrentTime] = useState(0)
   const getPlayerRef = useRef(getPlayer)
   getPlayerRef.current = getPlayer
+
+  const [openRowId, setOpenRowId] = useState<string | null>(null)
+  const [swipingState, setSwipingState] = useState<{ id: string; offset: number; dragging: boolean } | null>(null)
+  const [undoState, setUndoState] = useState<{ section: PracticeSection; index: number } | null>(null)
+
+  const undoTimerRef = useRef<number | null>(null)
+  const activeRowId = useRef<string | null>(null)
+  const startX = useRef(0)
+  const startY = useRef(0)
+  const initialOffset = useRef(0)
+  const dragState = useRef<'undecided' | 'vertical' | 'horizontal'>('undecided')
+  const rowWidthRef = useRef(0)
+  const wasSwipedRef = useRef(false)
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current)
+    }
+  }, [])
 
   // Read the video length and position a few times a second (cheap; keeps the marker in sync).
   useEffect(() => {
@@ -80,6 +101,96 @@ export function ChunkTimeline({
 
   const rangeStart = activeRange ? pct(activeRange.startSec) : 0
   const rangeEnd = activeRange ? pct(activeRange.endSec) : 0
+
+  const handleDelete = (section: PracticeSection) => {
+    setOpenRowId((prev) => (prev === section.id ? null : prev))
+    setSwipingState(null)
+    const originalIndex = chunks.findIndex((c) => c.section.id === section.id)
+    onDeleteChunk?.(section)
+
+    if (onUndoDelete && originalIndex >= 0) {
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current)
+      setUndoState({ section, index: originalIndex })
+      undoTimerRef.current = window.setTimeout(() => {
+        setUndoState(null)
+        undoTimerRef.current = null
+      }, 6000)
+    }
+  }
+
+  const handleUndo = () => {
+    if (undoState && onUndoDelete) {
+      onUndoDelete(undoState.section, undoState.index)
+      if (undoTimerRef.current) {
+        window.clearTimeout(undoTimerRef.current)
+        undoTimerRef.current = null
+      }
+      setUndoState(null)
+    }
+  }
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>, sectionId: string) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return
+    activeRowId.current = sectionId
+    startX.current = e.clientX
+    startY.current = e.clientY
+    dragState.current = 'undecided'
+    initialOffset.current = openRowId === sectionId ? -96 : 0
+    rowWidthRef.current = e.currentTarget.getBoundingClientRect().width
+  }
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>, sectionId: string) => {
+    if (activeRowId.current !== sectionId || dragState.current === 'vertical') return
+
+    const dx = e.clientX - startX.current
+    const dy = e.clientY - startY.current
+
+    if (dragState.current === 'undecided') {
+      if (Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx)) {
+        dragState.current = 'vertical'
+        return
+      }
+      if (Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)) {
+        dragState.current = 'horizontal'
+        wasSwipedRef.current = true
+        if (openRowId && openRowId !== sectionId) {
+          setOpenRowId(null)
+        }
+      }
+    }
+
+    if (dragState.current === 'horizontal') {
+      const newOffset = Math.min(0, Math.max(-rowWidthRef.current, initialOffset.current + dx))
+      setSwipingState({ id: sectionId, offset: newOffset, dragging: true })
+    }
+  }
+
+  const handlePointerUpOrCancel = (_e: React.PointerEvent<HTMLDivElement>, item: TimelineChunkItem) => {
+    if (activeRowId.current !== item.section.id) return
+
+    if (dragState.current === 'horizontal') {
+      const currentOffset =
+        swipingState?.id === item.section.id ? swipingState.offset : initialOffset.current
+      const width = rowWidthRef.current || 300
+
+      if (-currentOffset > Math.min(width * 0.6, 220)) {
+        handleDelete(item.section)
+      } else if (-currentOffset > 48) {
+        setOpenRowId(item.section.id)
+        setSwipingState(null)
+      } else {
+        setOpenRowId(null)
+        setSwipingState(null)
+      }
+
+      setTimeout(() => {
+        wasSwipedRef.current = false
+      }, 200)
+    }
+
+    activeRowId.current = null
+    dragState.current = 'undecided'
+  }
 
   return (
     <div className="chunk-timeline" role="region" aria-label={ariaLabel} data-duration={Math.round(scale * 10) / 10}>
@@ -134,56 +245,110 @@ export function ChunkTimeline({
       <div className="timeline-list">
         {sorted.map((item) => {
           const isSelected = item.section.id === selectedId && mode === 'single'
+          const isThisSwiping = swipingState?.id === item.section.id
+          const offset = isThisSwiping
+            ? swipingState.offset
+            : openRowId === item.section.id
+              ? -96
+              : 0
+          const isAnimating = !isThisSwiping || !swipingState.dragging
+
           return (
-            <div
-              key={item.section.id}
-              className={'timeline-label' + (isSelected ? ' is-selected' : '')}
-              onClick={() => onSelectChunk(item.section)}
-            >
-              <span className="timeline-swatch" aria-hidden="true" />
-              <button
-                type="button"
-                className="timeline-label-main cradle-chip"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onSelectChunk(item.section)
-                }}
-                aria-pressed={isSelected}
-                data-chunk-id={item.section.id}
-              >
-                <span className="timeline-label-title cradle-chip-title">{item.section.label}</span>
-                <span className="timeline-label-time cradle-chip-times">
-                  {fmtSec(item.startSec)} → {fmtSec(item.endSec)}
-                </span>
-              </button>
-              <button
-                type="button"
-                className="btn tiny secondary timeline-label-replay cradle-replay-btn"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onSelectChunk(item.section)
-                }}
-                aria-label={`Replay ${item.section.label}`}
-              >
-                ▶
-              </button>
-              {onDeleteChunk && isSelected && (
+            <div key={item.section.id} className="timeline-swipe-row">
+              {onDeleteChunk && (
                 <button
                   type="button"
-                  className="btn tiny ghost timeline-label-delete cradle-editor-delete"
+                  className="timeline-swipe-remove"
                   onClick={(e) => {
                     e.stopPropagation()
-                    onDeleteChunk(item.section)
+                    handleDelete(item.section)
                   }}
                   aria-label={`Remove ${item.section.label}`}
                 >
-                  ✕
+                  Remove
                 </button>
               )}
+              <div
+                className={'timeline-label' + (isSelected ? ' is-selected' : '') + (isAnimating ? ' is-animating' : '') +
+                  (offset < 0 ? ' is-swiped' : '')}
+                style={{ width: `calc(100% - ${-offset}px)` }}
+                onPointerDown={(e) => handlePointerDown(e, item.section.id)}
+                onPointerMove={(e) => handlePointerMove(e, item.section.id)}
+                onPointerUp={(e) => handlePointerUpOrCancel(e, item)}
+                onPointerCancel={(e) => handlePointerUpOrCancel(e, item)}
+                onClick={() => {
+                  if (wasSwipedRef.current) return
+                  if (openRowId) {
+                    setOpenRowId(null)
+                    return
+                  }
+                  onSelectChunk(item.section)
+                }}
+              >
+                <span className="timeline-swatch" aria-hidden="true" />
+                <button
+                  type="button"
+                  className="timeline-label-main cradle-chip"
+                  onClick={(e) => {
+                    if (wasSwipedRef.current) return
+                    e.stopPropagation()
+                    if (openRowId) {
+                      setOpenRowId(null)
+                      return
+                    }
+                    onSelectChunk(item.section)
+                  }}
+                  aria-pressed={isSelected}
+                  data-chunk-id={item.section.id}
+                >
+                  <span className="timeline-label-title cradle-chip-title">{item.section.label}</span>
+                  <span className="timeline-label-time cradle-chip-times">
+                    {fmtSec(item.startSec)} → {fmtSec(item.endSec)}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="btn tiny secondary timeline-label-replay cradle-replay-btn"
+                  onClick={(e) => {
+                    if (wasSwipedRef.current) return
+                    e.stopPropagation()
+                    if (openRowId) {
+                      setOpenRowId(null)
+                      return
+                    }
+                    onSelectChunk(item.section)
+                  }}
+                  aria-label={`Replay ${item.section.label}`}
+                >
+                  ▶
+                </button>
+                {onDeleteChunk && (
+                  <button
+                    type="button"
+                    className="btn tiny ghost timeline-label-delete cradle-editor-delete"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleDelete(item.section)
+                    }}
+                    aria-label={`Remove ${item.section.label}`}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
             </div>
           )
         })}
       </div>
+
+      {undoState && onUndoDelete && (
+        <div className="timeline-undo-bar" role="status">
+          <span>Removed &ldquo;{undoState.section.label}&rdquo;</span>
+          <button type="button" className="btn tiny secondary" onClick={handleUndo}>
+            Undo
+          </button>
+        </div>
+      )}
     </div>
   )
 }

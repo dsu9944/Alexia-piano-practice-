@@ -1923,3 +1923,88 @@ input.input-readonly {
   min-width: 40px;
   color: #b3544a;
 }
+
+/* —— Timeline Swipe & Undo —— */
+.timeline-swipe-row {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  touch-action: pan-y;
+}
+
+.timeline-swipe-remove {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 96px;
+  background: #d9543a;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.95rem;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+}
+
+.timeline-swipe-row .timeline-label {
+  position: relative;
+  z-index: 2;
+  will-change: transform;
+}
+
+.timeline-swipe-row .timeline-label.is-animating {
+  transition: width 0.25s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.timeline-undo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+  padding: 0.4rem 0.75rem;
+  background: #fdf6ec;
+  border: 1px solid #f5d4a0;
+  border-radius: 10px;
+  color: #8a5a12;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.timeline-undo-bar .btn {
+  min-height: 44px;
+}
+
+/* Swipe keeps the chunk name visible: the row narrows from the right instead of sliding left. */
+.timeline-swipe-row .timeline-label {
+  margin-right: auto;
+}
+.timeline-swipe-row .timeline-label .timeline-label-replay,
+.timeline-swipe-row .timeline-label .timeline-label-delete {
+  min-width: 40px;
+}
+
+/* While a row is swiped open, hide its play and ✕ buttons so the chunk name stays readable. */
+.timeline-swipe-row .timeline-label.is-swiped .timeline-label-replay,
+.timeline-swipe-row .timeline-label.is-swiped .timeline-label-delete {
+  display: none;
+}
+
+/* —— Single export button (v5) —— */
+.template-export-container {
+  margin-top: 1rem;
+}
+
+.template-export-btn {
+  min-height: 44px;
+}
+
+.template-export-status {
+  margin-top: 0.5rem;
+}

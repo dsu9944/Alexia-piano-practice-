@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PracticeSection } from '../types'
 import { BUILT_IN_CHUNK_TEMPLATES } from '../data/chunkTemplates'
 import { SONGS } from '../data/pieces'
@@ -72,74 +72,70 @@ export async function buildTemplateFile(): Promise<string> {
 }
 
 export function TemplateExport() {
-  const [text, setText] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const make = async () => {
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current)
+    }
+  }, [])
+
+  const handleExport = async () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+
     try {
-      setText(await buildTemplateFile())
-      setMsg(null)
+      const content = await buildTemplateFile()
+      let downloaded = false
+
+      try {
+        const blob = new Blob([content], { type: 'text/plain' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = 'chunkTemplates.ts'
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 2000)
+        downloaded = true
+      } catch {
+        // Download failed, attempt fallback
+      }
+
+      if (downloaded) {
+        setMsg('Downloaded chunkTemplates.ts.')
+      } else {
+        await navigator.clipboard.writeText(content)
+        setMsg('Copied chunkTemplates.ts to clipboard.')
+      }
     } catch (err) {
       console.error(err)
-      setMsg('Could not read saved chunks.')
+      setMsg('Could not export templates.')
     }
-  }
 
-  const copy = async () => {
-    if (!text) return
-    try {
-      await navigator.clipboard.writeText(text)
-      setMsg('Copied. Paste it into src/data/chunkTemplates.ts on GitHub.')
-    } catch {
-      setMsg('Copy did not work here — use Download instead, or select the text and copy it.')
-    }
-  }
-
-  const download = () => {
-    if (!text) return
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'chunkTemplates.ts'
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 2000)
-    setMsg('Downloaded chunkTemplates.ts.')
+    timerRef.current = setTimeout(() => {
+      setMsg(null)
+    }, 4000)
   }
 
   return (
-    <details className="template-export card">
-      <summary className="template-export-summary">Export templates (for GitHub)</summary>
-      <p className="hint" style={{ marginTop: '0.5rem' }}>
-        Chunks saved here stay in this browser straight away. To keep them with the app so every
-        device has them, export the templates and replace src/data/chunkTemplates.ts in the GitHub
-        repo, then republish. Nothing in this browser is changed by exporting.
-      </p>
-      <div className="template-export-actions">
-        <button type="button" className="btn primary" onClick={() => void make()}>
-          Prepare export
-        </button>
-        {text && (
-          <>
-            <button type="button" className="btn secondary" onClick={() => void copy()}>
-              Copy
-            </button>
-            <button type="button" className="btn secondary" onClick={download}>
-              Download
-            </button>
-          </>
-        )}
-      </div>
+    <div className="template-export-container">
+      <button
+        type="button"
+        className="btn secondary template-export-btn"
+        onClick={() => void handleExport()}
+      >
+        Export templates
+      </button>
       {msg && (
-        <p className="hint" role="status">
+        <p className="hint template-export-status" role="status">
           {msg}
         </p>
       )}
-      {text && (
-        <textarea className="template-export-text" readOnly value={text} rows={12}
-          aria-label="Exported template file" onFocus={(e) => e.currentTarget.select()} />
-      )}
-    </details>
+    </div>
   )
 }

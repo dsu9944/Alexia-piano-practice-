@@ -159,6 +159,17 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
     setStatus(`Removed “${c.label}” from this browser’s list.`)
   }
 
+  const handleUndoDelete = (c: PracticeSection, index: number) => {
+    const builtIn = builtInChunks(templateKey) ?? []
+    const nextRemoved = builtIn.some((b) => b.id === c.id) ? removed.filter((id) => id !== c.id) : removed
+    const nextChunks = [...chunks]
+    const insertIdx = Math.max(0, Math.min(index, nextChunks.length))
+    nextChunks.splice(insertIdx, 0, c)
+    void persist(nextChunks, nextRemoved)
+    setSelectedId(c.id)
+    setStatus(`Restored “${c.label}”.`)
+  }
+
   const timelineItems: TimelineChunkItem[] = chunks.map((c) => ({
     section: c,
     startSec: c.youtubeStartSec,
@@ -215,6 +226,7 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
           selectedId={selectedId}
           onSelectChunk={(c) => replay(c)}
           onDeleteChunk={(c) => remove(c)}
+          onUndoDelete={handleUndoDelete}
           getPlayer={() => youtubeRef.current}
           videoKey={templateKey}
           ariaLabel={`Saved chunks timeline for ${handLabel}`}

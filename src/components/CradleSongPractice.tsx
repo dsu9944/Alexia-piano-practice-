@@ -90,7 +90,8 @@ interface RunState {
 
 interface Props {
   selectedHand?: HandOption
-  onHandChange?: (h: HandOption) => void  /** Hide the inner hand buttons when the song picker above already shows hand buttons. */
+  onHandChange?: (h: HandOption) => void
+  /** Hide the inner hand buttons when the song picker above already shows hand buttons. */
   hideHandSwitcher?: boolean
 }
 
@@ -524,7 +525,6 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
               ref={ytRefs[h]}
               youtubeId={VIDEOS[h].youtubeId}
               title={'Cradle Song — ' + VIDEOS[h].title}
-              hint="Play the video, pause at a bar or line, then use Mark start and Mark end below to save a chunk."
             />
           </div>
         ))}
@@ -564,6 +564,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
                   type="button"
                   className="btn secondary tiny"
                   onClick={() => {
+                    ytRefs[handRef.current].current?.releaseClip?.()
                     const t = round1(ytRefs[handRef.current].current?.getCurrentTime() ?? 0)
                     setNewStartSec(String(t))
                     setStatus('Start marked at ' + formatSec(t) + 's. Keep playing, pause at the end of the bar or line, then Mark end.')
@@ -589,6 +590,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
                   type="button"
                   className="btn secondary tiny"
                   onClick={() => {
+                    ytRefs[handRef.current].current?.releaseClip?.()
                     const t = round1(ytRefs[handRef.current].current?.getCurrentTime() ?? 0)
                     ytRefs[handRef.current].current?.pause()
                     setNewEndSec(String(t))

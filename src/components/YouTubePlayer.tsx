@@ -17,6 +17,7 @@ export interface YouTubePlayerHandle {
   play: () => void
   pause: () => void
   getCurrentTime: () => number
+  getDuration: () => number
   seekTo: (sec: number) => void
   /** Seek to start, play, pause when end is reached. */
   playClip: (startSec: number, endSec: number) => void
@@ -156,6 +157,14 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
       }
     }
 
+    const getDuration = () => {
+      try {
+        return playerRef.current?.getDuration() ?? 0
+      } catch {
+        return 0
+      }
+    }
+
     const stopClip = () => {
       activeClipRef.current = null
       clearClipWatchTimer()
@@ -254,6 +263,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
         play,
         pause,
         getCurrentTime,
+        getDuration,
         seekTo,
         playClip,
         stopClip,

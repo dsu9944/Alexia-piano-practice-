@@ -3,7 +3,6 @@ import { CradleSongPractice } from './components/CradleSongPractice'
 import { HandChunks } from './components/HandChunks'
 import { TemplateExport } from './components/TemplateExport'
 import { templateKeyForPiece } from './lib/chunkKeys'
-import { PieceNotes } from './components/PieceNotes'
 import { PiecePicker } from './components/PiecePicker'
 import { PracticeSections } from './components/PracticeSections'
 import { ProgressProfile } from './components/ProgressProfile'
@@ -15,16 +14,13 @@ import { PIECES, getSongTitle } from './data/pieces'
 import {
   countTakesByPiece,
   deleteTake,
-  getPieceNotes,
   getSelectedPieceId,
   getTakesForPiece,
   migratePieceIdsOnce,
-  savePieceNotes,
   saveTake,
   setSelectedPieceId,
   updateTakeNotes,
   CRADLE_LEGACY_IDS,
-  getCradleNotes,
   getCradleTakes,
   isCradleSongId,
 } from './lib/storage'
@@ -48,7 +44,6 @@ export default function App() {
   const [cradleHand, setCradleHand] = useState<'lh' | 'rh' | 'both'>('both')
   const [takes, setTakes] = useState<Take[]>([])
   const [selectedTake, setSelectedTake] = useState<Take | null>(null)
-  const [notes, setNotes] = useState('')
   const [loadError, setLoadError] = useState<string | null>(null)
   const [migrateNote, setMigrateNote] = useState<string | null>(null)
   const [otherPieceCounts, setOtherPieceCounts] = useState<{ id: string; title: string; count: number }[]>(
@@ -132,8 +127,6 @@ export default function App() {
       piece.id === 'cradle-song' && cradleHand !== 'both' ? `cradle-song-${cradleHand}` : piece.id,
     )
     void refreshTakes(piece.id)
-    const notesPromise = isCradleSongId(piece.id) ? getCradleNotes() : getPieceNotes(piece.id)
-    void notesPromise.then((n) => setNotes(n?.text ?? ''))
   }, [ready, piece.id, cradleHand, refreshTakes])
 
   const handleSelectPiece = (p: Piece) => {
@@ -180,11 +173,6 @@ export default function App() {
     setSelectedTake((prev) => (prev && prev.id === id ? { ...prev, notes: text } : prev))
   }
 
-  const handleNotesChange = (text: string) => {
-    setNotes(text)
-    void savePieceNotes(piece.id, text)
-  }
-
   const isCradleSong = isCradleSongId(piece.id)
   const displayTitle = getSongTitle(piece.id)
 
@@ -225,7 +213,6 @@ export default function App() {
               onHandChange={handleCradleHandChange}
               hideHandSwitcher
             />
-            <PieceNotes value={notes} onChange={handleNotesChange} />
             <details className="cradle-older-recordings card">
               <summary className="cradle-older-summary">
                 Older recordings &amp; progress profile
@@ -324,8 +311,6 @@ export default function App() {
               refreshKey={gamifyTick}
             />
             <TakePlayer ref={takePlayerRef} take={selectedTake} />
-
-            <PieceNotes value={notes} onChange={handleNotesChange} />
             </details>
           </>
         )}

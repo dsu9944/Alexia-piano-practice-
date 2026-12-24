@@ -4,13 +4,9 @@ import {
   getCradleHandPracticeSections,
   savePiecePracticeSections,
 } from '../lib/storage'
-import {
-  cancelLoopCueBeeps,
-  scheduleLoopGapBeeps,
-  unlockLoopCueAudio,
-} from '../lib/loopCue'
 import { YouTubePlayer, type YouTubePlayerHandle } from './YouTubePlayer'
 import { builtInChunks } from '../data/chunkTemplates'
+import { ChunkTimeline, type TimelineChunkItem } from './ChunkTimeline'
 
 type HandOption = 'lh' | 'rh' | 'both'
 type RoutineStep = 'listen' | 'lh' | 'rh' | 'both'
@@ -24,16 +20,14 @@ const VIDEOS: Record<HandOption, { title: string; short: string; youtubeId: stri
   both: { title: 'Both Hands', short: 'Both', youtubeId: 'cbGNBYjUS7M', icon: '👐' },
 }
 
-const STEP_INFO: Record<RoutineStep, { title: string; icon: string }> = {
-  listen: { title: 'Listen', icon: '👂' },
-  lh: { title: 'Left Hand', icon: '🖐️' },
-  rh: { title: 'Right Hand', icon: '✋' },
-  both: { title: 'Both Hands', icon: '👐' },
+const STEP_INFO: Record<RoutineStep, { title: string; icon: string; hint: string }> = {
+  listen: { title: 'Listen', icon: '👂', hint: 'Listen once (Both Hands video).' },
+  lh: { title: 'Left Hand', icon: '🖐️', hint: 'Play along once (Left Hand video).' },
+  rh: { title: 'Right Hand', icon: '✋', hint: 'Play along once (Right Hand video).' },
+  both: { title: 'Both Hands', icon: '👐', hint: 'Play along once (Both Hands video).' },
 }
 
-const GAP_MS = 3000
 const PROGRESS_KEY = 'alexia-cradle-routine-progress-v1'
-const REPEATS_KEY = 'alexia-cradle-repeats-v1'
 
 function round1(n: number): number {
   return Math.round(n * 10) / 10
@@ -67,21 +61,11 @@ function loadProgress(): Record<string, StepProgress> {
   }
 }
 
-function loadRepeats(): 5 | 10 {
-  try {
-    return localStorage.getItem(REPEATS_KEY) === '10' ? 10 : 5
-  } catch {
-    return 5
-  }
-}
-
 interface RunState {
   step: RoutineStep
   hand: HandOption
   startSec: number
   endSec: number
-  target: number
-  iteration: number
   chunkKey: string
   chunkLabel: string
   sawProgress: boolean
@@ -135,15 +119,12 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
   const [rangeFrom, setRangeFrom] = useState(0)
   const [rangeTo, setRangeTo] = useState(1)
 
-  const [repeats, setRepeats] = useState<5 | 10>(() => loadRepeats())
   const [progress, setProgress] = useState<Record<string, StepProgress>>(() => loadProgress())
 
-  // Counted loop state
+  // Single-play step state
   const [running, setRunning] = useState<RunState | null>(null)
-  const [inGap, setInGap] = useState(false)
   const runRef = useRef<RunState | null>(null)
   const pollRef = useRef<number | null>(null)
-  const gapRef = useRef<number | null>(null)
   const genRef = useRef(0)
 
   // ---- load sections per hand ----
@@ -236,17 +217,11 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
     }
   }
 
-  // ---- counted loop engine ----
   const clearTimers = () => {
     if (pollRef.current != null) {
       window.clearInterval(pollRef.current)
       pollRef.current = null
     }
-    if (gapRef.current != null) {
-      window.clearTimeout(gapRef.current)
-      gapRef.current = null
-    }
-    cancelLoopCueBeeps()
   }
 
   const pauseAll = () => {
@@ -259,7 +234,6 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
     pauseAll()
     runRef.current = null
     setRunning(null)
-    setInGap(false)
     if (message) setStatus(message)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -277,7 +251,6 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
     ytRefs[run.hand].current?.stopClip()
     runRef.current = null
     setRunning(null)
-    setInGap(false)
     const next = {
       ...progress,
       [run.chunkKey]: { ...(progress[run.chunkKey] ?? {}), [run.step]: true },
@@ -294,12 +267,46 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
     }
   }
 
-  const beginIteration = (run: RunState) => {
+  const startStep = async (step: RoutineStep) => {
+    if (!chunk) {
+      setStatus('Add chunks first, then select one.')
+      return
+    }
+    stopRun()
+    const gen = genRef.current
+    const stepHand: HandOption = step === 'listen' ? 'both' : step
+    const w = chunkWindow(stepHand)
+    if (!w || !(w.endSec > w.startSec + 0.05)) {
+      setStatus('Set this chunk’s end after its start.')
+      return
+    }
+    if (gen !== genRef.current) return
+    if (handRef.current !== stepHand) {
+      setHand(stepHand)
+      onHandChange?.(stepHand)
+      await new Promise((r) => setTimeout(r, 900))
+      if (gen !== genRef.current) return
+    }
+    const run: RunState = {
+      step,
+      hand: stepHand,
+      startSec: w.startSec,
+      endSec: w.endSec,
+      chunkKey: chunk.key,
+      chunkLabel: chunk.label,
+      sawProgress: false,
+      startedAt: Date.now(),
+    }
+    runRef.current = run
+    setRunning({ ...run })
+    setStatus(
+      STEP_INFO[step].icon + ' Playing “' + chunk.label + '” (' + VIDEOS[stepHand].title + ')',
+    )
+
     const player = ytRefs[run.hand].current
     if (!player) return
-    run.sawProgress = false
-    run.startedAt = Date.now()
     player.playClip(run.startSec, run.endSec)
+
     if (pollRef.current != null) window.clearInterval(pollRef.current)
     pollRef.current = window.setInterval(() => {
       const cur = runRef.current
@@ -315,79 +322,8 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
         return
       }
       if (!reachedEnd) return
-      if (pollRef.current != null) {
-        window.clearInterval(pollRef.current)
-        pollRef.current = null
-      }
-      p.stopClip()
-      if (run.iteration >= run.target) {
-        finishRun(run)
-        return
-      }
-      setInGap(true)
-      void scheduleLoopGapBeeps()
-      gapRef.current = window.setTimeout(() => {
-        gapRef.current = null
-        setInGap(false)
-        if (runRef.current !== run) return
-        run.iteration += 1
-        setRunning({ ...run })
-        beginIteration(run)
-      }, GAP_MS)
+      finishRun(run)
     }, 100)
-  }
-
-  const startStep = async (step: RoutineStep) => {
-    if (!chunk) {
-      setStatus('Add chunks first, then select one.')
-      return
-    }
-    stopRun()
-    const gen = genRef.current
-    const stepHand: HandOption = step === 'listen' ? 'both' : step
-    const w = chunkWindow(stepHand)
-    if (!w || !(w.endSec > w.startSec + 0.05)) {
-      setStatus('Set this chunk’s end after its start.')
-      return
-    }
-    await unlockLoopCueAudio()
-    if (gen !== genRef.current) return
-    if (handRef.current !== stepHand) {
-      setHand(stepHand)
-      onHandChange?.(stepHand)
-      await new Promise((r) => setTimeout(r, 900))
-      if (gen !== genRef.current) return
-    }
-    const run: RunState = {
-      step,
-      hand: stepHand,
-      startSec: w.startSec,
-      endSec: w.endSec,
-      target: step === 'listen' ? 1 : repeats,
-      iteration: 1,
-      chunkKey: chunk.key,
-      chunkLabel: chunk.label,
-      sawProgress: false,
-      startedAt: Date.now(),
-    }
-    runRef.current = run
-    setRunning({ ...run })
-    setInGap(false)
-    setStatus(
-      step === 'listen'
-        ? '👂 Listening to “' + chunk.label + '” (Both Hands)'
-        : STEP_INFO[step].icon + ' ' + STEP_INFO[step].title + ': “' + chunk.label + '” — ' + repeats + ' times',
-    )
-    beginIteration(run)
-  }
-
-  const chooseRepeats = (n: 5 | 10) => {
-    setRepeats(n)
-    try {
-      localStorage.setItem(REPEATS_KEY, String(n))
-    } catch {
-      /* ignore */
-    }
   }
 
   // ---- quick chunk creation ----
@@ -474,6 +410,17 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
 
   const nextStep: RoutineStep | null = STEPS.find((s) => !chunkProgress[s]) ?? null
   const activeVideo = VIDEOS[hand]
+
+  const timelineItems: TimelineChunkItem[] = sections.map((s) => {
+    const w = windowFor(s, hand)
+    return {
+      section: s,
+      startSec: w.startSec,
+      endSec: w.endSec,
+    }
+  })
+
+  const currentActiveWindow = chunkWindow(hand)
 
   return (
     <div className="cradle-practice card">
@@ -623,7 +570,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
           </div>
         </div>
 
-        {/* Chunk Selector */}
+        {/* Chunk Selector & Timeline */}
         {loaded && sections.length === 0 ? (
           <div className="cradle-empty">
             <p className="hint">No chunks yet for {activeVideo.title}. Play the video above and use Save chunk!</p>
@@ -652,51 +599,6 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
                 </button>
               ))}
             </div>
-
-            {mode === 'single' && (
-              <div className="cradle-chunk-chips" role="group" aria-label="Chunks">
-                {sections.map((s, i) => {
-                  const p = progress[s.id] ?? {}
-                  const doneCount = STEPS.filter((st) => p[st]).length
-                  const isSelected = Math.min(selectedIdx, lastIdx) === i
-                  return (
-                    <div key={s.id} className={'cradle-chip-item' + (isSelected ? ' is-active' : '')}>
-                      <button
-                        type="button"
-                        className={'cradle-chip' + (isSelected ? ' is-active' : '')}
-                        aria-pressed={isSelected}
-                        onClick={() => {
-                          stopRun()
-                          setSelectedIdx(i)
-                          replayChunk(s)
-                        }}
-                      >
-                        <span className="cradle-chip-title">{s.label}</span>
-                        <span className="cradle-chip-times">
-                          ({formatSec(s.youtubeStartSec)}s → {formatSec(s.youtubeEndSec)}s)
-                        </span>
-                        <span className="cradle-chip-steps" aria-label={doneCount + ' of 4 steps done'}>
-                          {STEPS.map((st) => (
-                            <span key={st} className={'cradle-mini-dot' + (p[st] ? ' is-done' : '')} />
-                          ))}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn tiny secondary cradle-replay-btn"
-                        onClick={() => {
-                          stopRun()
-                          setSelectedIdx(i)
-                          replayChunk(s)
-                        }}
-                      >
-                        ▶ Replay
-                      </button>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
 
             {mode === 'range' && (
               <div className="cradle-range-picker">
@@ -733,6 +635,25 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
               </div>
             )}
 
+            <ChunkTimeline
+              chunks={timelineItems}
+              selectedId={chunk ? (mode === 'single' ? chunk.first.id : null) : null}
+              onSelectChunk={(s) => {
+                stopRun()
+                const idx = sections.findIndex((x) => x.id === s.id)
+                if (idx >= 0) {
+                  setSelectedIdx(idx)
+                  setMode('single')
+                  replayChunk(s)
+                }
+              }}
+              getPlayer={() => ytRefs[handRef.current].current}
+              videoKey={hand}
+              mode={mode}
+              activeRange={currentActiveWindow}
+              ariaLabel={`Saved chunks timeline for Cradle Song ${activeVideo.title}`}
+            />
+
             {chunk && (
               <div className="cradle-chunk-summary-bar">
                 <p className="hint cradle-chunk-summary">
@@ -762,21 +683,6 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
           <div className="cradle-routine-block">
             <div className="cradle-routine-head">
               <h4>Practise — {chunk.label}</h4>
-              <div className="cradle-repeat-selector" role="group" aria-label="Repeats per hand">
-                <span className="cradle-repeat-label">Times each:</span>
-                {([5, 10] as const).map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    className={'cradle-repeat-btn' + (repeats === n ? ' is-active' : '')}
-                    aria-pressed={repeats === n}
-                    disabled={!!running}
-                    onClick={() => chooseRepeats(n)}
-                  >
-                    {n}×
-                  </button>
-                ))}
-              </div>
             </div>
 
             {running && (
@@ -786,25 +692,8 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
                     {STEP_INFO[running.step].icon}{' '}
                     {running.step === 'listen' ? 'Listening (Both Hands)' : STEP_INFO[running.step].title}
                   </span>
-                  <span className="cradle-active-counter">
-                    {running.step === 'listen' ? 'Listen once' : running.iteration + ' of ' + running.target}
-                  </span>
+                  <span className="cradle-active-counter">Playing once…</span>
                 </div>
-                {running.step !== 'listen' && (
-                  <div className="cradle-dots" aria-hidden="true">
-                    {Array.from({ length: running.target }).map((_, i) => (
-                      <span
-                        key={i}
-                        className={
-                          'cradle-dot' +
-                          (i < running.iteration - 1 ? ' is-done' : '') +
-                          (i === running.iteration - 1 ? ' is-current' : '')
-                        }
-                      />
-                    ))}
-                  </div>
-                )}
-                {inGap && <p className="cradle-gap-status">🔔 Get ready… next one soon</p>}
                 <button type="button" className="btn danger cradle-stop-btn" onClick={() => stopRun('Stopped.')}>
                   ⏹ Stop
                 </button>
@@ -832,9 +721,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
                     <h4>
                       <span aria-hidden="true">{STEP_INFO[st].icon}</span> {STEP_INFO[st].title}
                     </h4>
-                    <p className="hint">
-                      {st === 'listen' ? 'Listen once (Both Hands video).' : 'Play along ' + repeats + ' times.'}
-                    </p>
+                    <p className="hint">{STEP_INFO[st].hint}</p>
                     <button
                       type="button"
                       className={'btn ' + (isNext ? 'primary' : 'secondary') + ' cradle-step-btn'}

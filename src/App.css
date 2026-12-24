@@ -1737,3 +1737,189 @@ input.input-readonly {
 .hand-btn { white-space: nowrap; padding-left: 0.6rem; padding-right: 0.6rem; }
 .btn.tiny, .cradle-replay-main { min-height: 44px; }
 .cradle-older-summary, .older-tools-summary, .template-export-summary { min-height: 44px; }
+
+/* —— Chunk timeline (v5): thin horizontal bar with vertical list —— */
+.chunk-timeline {
+  width: 100%;
+  margin: 0.75rem 0 0.5rem;
+  box-sizing: border-box;
+}
+.timeline-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #5a6472;
+  padding: 0 2px;
+  margin-bottom: 0.3rem;
+  font-variant-numeric: tabular-nums;
+  min-height: 1.2em;
+}
+.timeline-track {
+  position: relative;
+  width: 100%;
+  height: 14px;
+  box-sizing: border-box;
+  background: #e9e4dc;
+  border: 1px solid #d8cfc0;
+  border-radius: 999px;
+  overflow: visible;
+}
+.timeline-mode-highlight {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(242, 181, 68, 0.45);
+  border-left: 2px solid #d99a25;
+  border-right: 2px solid #d99a25;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 1;
+}
+.timeline-segment {
+  /* the button is a taller invisible tap area (44px); the visible band is drawn by ::after */
+  position: absolute;
+  top: 50%;
+  height: 44px;
+  transform: translateY(-50%);
+  min-width: 8px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  z-index: 2;
+}
+.timeline-segment::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 16px;
+  transform: translateY(-50%);
+  box-sizing: border-box;
+  border: 1px solid #2f5663;
+  border-left: 2.5px solid #2f5663;
+  border-radius: 999px;
+  background: rgba(127, 176, 163, 0.6);
+  pointer-events: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+.timeline-segment::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
+}
+.timeline-segment.is-selected {
+  z-index: 3;
+}
+.timeline-segment.is-selected::after {
+  background: #3d6b7a;
+  border-color: #f2b544;
+  border-left-color: #f2b544;
+  box-shadow: 0 0 0 2px rgba(242, 181, 68, 0.55);
+}
+.timeline-playhead {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: #d9543a;
+  z-index: 4;
+  pointer-events: none;
+  box-shadow: 0 0 3px rgba(217, 84, 58, 0.5);
+}
+.timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+  width: 100%;
+}
+.timeline-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: #ffffff;
+  border: 1.5px solid #c9d8d2;
+  border-radius: 12px;
+  padding: 0.25rem 0.5rem 0.25rem 0.75rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+  box-sizing: border-box;
+  width: 100%;
+}
+.timeline-label:hover {
+  border-color: #7fb0a3;
+  background: #fcfbf9;
+}
+.timeline-label.is-selected {
+  border-color: #3d6b7a;
+  background: #e6f1ee;
+  box-shadow: 0 2px 8px rgba(61, 107, 122, 0.18);
+}
+.timeline-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #7fb0a3;
+  border: 1.5px solid #2f5663;
+  flex-shrink: 0;
+}
+.timeline-label.is-selected .timeline-swatch {
+  background: #3d6b7a;
+  border-color: #f2b544;
+}
+.timeline-label .timeline-label-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  padding: 0.2rem 0;
+  min-height: 44px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+.timeline-label-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #1e2935;
+  line-height: 1.25;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.timeline-label-time {
+  font-size: 0.75rem;
+  color: #5a6472;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  margin-top: 1px;
+}
+.timeline-label .timeline-label-replay,
+.timeline-label .timeline-label-delete {
+  min-height: 44px;
+  min-width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+.timeline-label .timeline-label-delete {
+  min-width: 40px;
+  color: #b3544a;
+}

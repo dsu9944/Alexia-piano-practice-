@@ -10,8 +10,6 @@ import {
 interface Props {
   youtubeId: string
   title: string
-  /** Optional replacement for the hint above the video (Cradle Song's section editor is below). */
-  hint?: string
 }
 
 export interface YouTubePlayerHandle {
@@ -23,6 +21,8 @@ export interface YouTubePlayerHandle {
   /** Seek to start, play, pause when end is reached. */
   playClip: (startSec: number, endSec: number) => void
   stopClip: () => void
+  /** Forget the active chunk so Play / the video's own controls play freely again. */
+  releaseClip: () => void
 }
 
 declare global {
@@ -104,13 +104,15 @@ function loadYouTubeApi(): Promise<void> {
 }
 
 export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
-  function YouTubePlayer({ youtubeId, title, hint }, ref) {
+  function YouTubePlayer({ youtubeId, title }, ref) {
     const reactId = useId().replace(/:/g, '')
     const containerId = `yt-player-${reactId}`
     const hostRef = useRef<HTMLDivElement | null>(null)
     const playerRef = useRef<YtPlayer | null>(null)
     const clipTimerRef = useRef<number | null>(null)
-    const clipEndRef = useRef<number | null>(null)
+    const activeClipRef = useRef<{ startSec: number; endSec: number } | null>(null)
+    const lastSeekTargetRef = useRef<number | null>(null)
+    const lastSeekTimeMsRef = useRef<number>(0)
     const youtubeIdRef = useRef(youtubeId)
     const titleRef = useRef(title)
     const [ready, setReady] = useState(false)
@@ -123,33 +125,14 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
     youtubeIdRef.current = youtubeId
     titleRef.current = title
 
-    const clearClipWatch = () => {
+    const clearClipWatchTimer = () => {
       if (clipTimerRef.current != null) {
         window.clearInterval(clipTimerRef.current)
         clipTimerRef.current = null
       }
-      clipEndRef.current = null
     }
 
-    const pause = () => {
-      clearClipWatch()
-      playerRef.current?.pauseVideo()
-    }
-
-    const play = () => {
-      clearClipWatch()
-      playerRef.current?.playVideo()
-    }
-
-    const getCurrentTime = () => {
-      try {
-        return playerRef.current?.getCurrentTime() ?? 0
-      } catch {
-        return 0
-      }
-    }
-
-    const seekTo = (sec: number) => {
+    const performSeek = (sec: number) => {
       const player = playerRef.current
       if (!player) return
       const duration = (() => {
@@ -160,7 +143,80 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
         }
       })()
       const next = Math.max(0, Math.min(duration, sec))
+      lastSeekTargetRef.current = next
+      lastSeekTimeMsRef.current = Date.now()
       player.seekTo(next, true)
+    }
+
+    const getCurrentTime = () => {
+      try {
+        return playerRef.current?.getCurrentTime() ?? 0
+      } catch {
+        return 0
+      }
+    }
+
+    const stopClip = () => {
+      activeClipRef.current = null
+      clearClipWatchTimer()
+      try {
+        playerRef.current?.pauseVideo()
+      } catch {
+        // ignore
+      }
+    }
+
+    const releaseClip = () => {
+      activeClipRef.current = null
+      clearClipWatchTimer()
+    }
+
+    const pause = () => {
+      clearClipWatchTimer()
+      try {
+        playerRef.current?.pauseVideo()
+      } catch {
+        // ignore
+      }
+    }
+
+    const seekTo = (sec: number) => {
+      activeClipRef.current = null
+      clearClipWatchTimer()
+      performSeek(sec)
+    }
+
+    const startClipWatch = () => {
+      clearClipWatchTimer()
+      if (!activeClipRef.current) return
+
+      clipTimerRef.current = window.setInterval(() => {
+        const player = playerRef.current
+        const clip = activeClipRef.current
+        if (!player || !clip) {
+          clearClipWatchTimer()
+          return
+        }
+        try {
+          const t = player.getCurrentTime()
+          const now = Date.now()
+          if (
+            lastSeekTargetRef.current !== null &&
+            now - lastSeekTimeMsRef.current < 1000 &&
+            Math.abs(t - lastSeekTargetRef.current) > 0.5
+          ) {
+            return
+          }
+          lastSeekTargetRef.current = null
+
+          if (t >= clip.endSec - 0.05) {
+            player.pauseVideo()
+            clearClipWatchTimer()
+          }
+        } catch {
+          clearClipWatchTimer()
+        }
+      }, 100)
     }
 
     const playClip = (startSec: number, endSec: number) => {
@@ -169,22 +225,26 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
       const start = Math.max(0, startSec)
       lastClipStartRef.current = start
       const end = Math.max(start + 0.15, endSec)
-      clearClipWatch()
-      clipEndRef.current = end
-      player.seekTo(start, true)
+      activeClipRef.current = { startSec: start, endSec: end }
+      performSeek(start)
       player.playVideo()
-      clipTimerRef.current = window.setInterval(() => {
-        try {
-          const t = player.getCurrentTime()
-          const limit = clipEndRef.current
-          if (limit != null && t >= limit - 0.05) {
-            player.pauseVideo()
-            clearClipWatch()
-          }
-        } catch {
-          clearClipWatch()
+      startClipWatch()
+    }
+
+    const play = () => {
+      const player = playerRef.current
+      if (!player) return
+      const clip = activeClipRef.current
+      if (clip) {
+        const t = getCurrentTime()
+        if (t >= clip.endSec - 0.15 || t < clip.startSec - 0.3) {
+          performSeek(clip.startSec)
         }
-      }, 100)
+        player.playVideo()
+        startClipWatch()
+      } else {
+        player.playVideo()
+      }
     }
 
     useImperativeHandle(
@@ -196,8 +256,10 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
         getCurrentTime,
         seekTo,
         playClip,
-        stopClip: pause,
+        stopClip,
+        releaseClip,
       }),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       [ready],
     )
 
@@ -269,7 +331,8 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
             console.warn('YouTube player error', code, youtubeIdRef.current)
             setPlaying(false)
             if (EMBED_BLOCK_CODES.has(code)) {
-              clearClipWatch()
+              activeClipRef.current = null
+              clearClipWatchTimer()
               setFallbackStart(lastClipStartRef.current)
               setEmbedErrorCode(code)
             }
@@ -288,7 +351,27 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
           },
           onStateChange: (e) => {
             const playingState = window.YT?.PlayerState.PLAYING
-            setPlaying(playingState !== undefined && e.data === playingState)
+            const isPlaying = playingState !== undefined && e.data === playingState
+            setPlaying(isPlaying)
+
+            if (isPlaying) {
+              const clip = activeClipRef.current
+              if (clip) {
+                const t = getCurrentTime()
+                const now = Date.now()
+                const isSeeking =
+                  lastSeekTargetRef.current !== null &&
+                  now - lastSeekTimeMsRef.current < 1000 &&
+                  Math.abs(t - lastSeekTargetRef.current) > 0.5
+
+                if (!isSeeking && (t >= clip.endSec - 0.15 || t < clip.startSec - 0.3)) {
+                  performSeek(clip.startSec)
+                }
+                startClipWatch()
+              }
+            } else {
+              clearClipWatchTimer()
+            }
           },
         },
       })
@@ -316,7 +399,8 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
 
       return () => {
         cancelled = true
-        clearClipWatch()
+        activeClipRef.current = null
+        clearClipWatchTimer()
         destroyPlayer()
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps -- mount/unmount only
@@ -326,7 +410,8 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
     useEffect(() => {
       const player = playerRef.current
       if (!player || !ready) return
-      clearClipWatch()
+      activeClipRef.current = null
+      clearClipWatchTimer()
       setPlaying(false)
       setEmbedErrorCode(null)
       lastClipStartRef.current = null
@@ -356,10 +441,6 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
     return (
       <div className="youtube-wrap">
         <h2 className="sr-only">YouTube reference</h2>
-        <p className="hint">
-          {hint ?? 'Use Play / Pause / Skip to find a bit, then Mark start/end in Practice sections above.'}{' '}
-          Audio stays on YouTube — nothing is downloaded.
-        </p>
         <div className="video-frame">
           {/* Stable parent: YT.Player may replace/remove the inner mount div on destroy. */}
           <div ref={hostRef} className="yt-host">

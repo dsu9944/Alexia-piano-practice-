@@ -254,7 +254,6 @@ export default function App() {
                 ref={youtubeRef}
                 youtubeId={piece.youtubeId}
                 title={piece.title}
-                hint="Pause where a tricky bar or line starts and ends, then mark it under Chunks."
               />
             </div>
 

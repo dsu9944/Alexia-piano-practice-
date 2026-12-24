@@ -105,12 +105,14 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
   const now = () => round1(youtubeRef.current?.getCurrentTime() ?? 0)
 
   const markStart = () => {
+    youtubeRef.current?.releaseClip?.()
     const t = now()
     setStart(String(t))
     setStartMarked(true)
     setStatus(`Start marked at ${fmt(t)}s. Play on, stop at the end of the bar or line, then Mark end.`)
   }
   const markEnd = () => {
+    youtubeRef.current?.releaseClip?.()
     const t = now()
     youtubeRef.current?.pause()
     setEnd(String(t))

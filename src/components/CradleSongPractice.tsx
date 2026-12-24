@@ -9,25 +9,14 @@ import { builtInChunks } from '../data/chunkTemplates'
 import { ChunkTimeline, type TimelineChunkItem } from './ChunkTimeline'
 
 type HandOption = 'lh' | 'rh' | 'both'
-type RoutineStep = 'listen' | 'lh' | 'rh' | 'both'
 
 const HANDS: HandOption[] = ['lh', 'rh', 'both']
-const STEPS: RoutineStep[] = ['listen', 'lh', 'rh', 'both']
 
 const VIDEOS: Record<HandOption, { title: string; short: string; youtubeId: string; icon: string }> = {
   lh: { title: 'Left Hand', short: 'Left', youtubeId: 'DuzVHuwImXU', icon: '🖐️' },
   rh: { title: 'Right Hand', short: 'Right', youtubeId: 'oqIpwnvFUBU', icon: '✋' },
   both: { title: 'Both Hands', short: 'Both', youtubeId: 'cbGNBYjUS7M', icon: '👐' },
 }
-
-const STEP_INFO: Record<RoutineStep, { title: string; icon: string; hint: string }> = {
-  listen: { title: 'Listen', icon: '👂', hint: 'Listen once (Both Hands video).' },
-  lh: { title: 'Left Hand', icon: '🖐️', hint: 'Play along once (Left Hand video).' },
-  rh: { title: 'Right Hand', icon: '✋', hint: 'Play along once (Right Hand video).' },
-  both: { title: 'Both Hands', icon: '👐', hint: 'Play along once (Both Hands video).' },
-}
-
-const PROGRESS_KEY = 'alexia-cradle-routine-progress-v1'
 
 function round1(n: number): number {
   return Math.round(n * 10) / 10
@@ -48,28 +37,6 @@ function windowFor(section: PracticeSection, hand: HandOption): { startSec: numb
     return { startSec: h.startSec, endSec: h.endSec }
   }
   return { startSec: section.youtubeStartSec, endSec: section.youtubeEndSec }
-}
-
-type StepProgress = Partial<Record<RoutineStep, boolean>>
-
-function loadProgress(): Record<string, StepProgress> {
-  try {
-    const raw = localStorage.getItem(PROGRESS_KEY)
-    return raw ? (JSON.parse(raw) as Record<string, StepProgress>) : {}
-  } catch {
-    return {}
-  }
-}
-
-interface RunState {
-  step: RoutineStep
-  hand: HandOption
-  startSec: number
-  endSec: number
-  chunkKey: string
-  chunkLabel: string
-  sawProgress: boolean
-  startedAt: number
 }
 
 interface Props {
@@ -119,13 +86,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
   const [rangeFrom, setRangeFrom] = useState(0)
   const [rangeTo, setRangeTo] = useState(1)
 
-  const [progress, setProgress] = useState<Record<string, StepProgress>>(() => loadProgress())
-
-  // Single-play step state
-  const [running, setRunning] = useState<RunState | null>(null)
-  const runRef = useRef<RunState | null>(null)
   const pollRef = useRef<number | null>(null)
-  const genRef = useRef(0)
 
   // ---- load sections per hand ----
   useEffect(() => {
@@ -206,17 +167,6 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
     return { startSec: windowFor(chunk.first, h).startSec, endSec: windowFor(chunk.last, h).endSec }
   }
 
-  const chunkProgress: StepProgress = (chunk && progress[chunk.key]) || {}
-
-  const saveProgress = (next: Record<string, StepProgress>) => {
-    setProgress(next)
-    try {
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify(next))
-    } catch {
-      /* ignore */
-    }
-  }
-
   const clearTimers = () => {
     if (pollRef.current != null) {
       window.clearInterval(pollRef.current)
@@ -229,102 +179,17 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
   }
 
   const stopRun = useCallback((message?: string) => {
-    genRef.current += 1
     clearTimers()
     pauseAll()
-    runRef.current = null
-    setRunning(null)
     if (message) setStatus(message)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
     return () => {
-      genRef.current += 1
       clearTimers()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  const finishRun = (run: RunState) => {
-    clearTimers()
-    ytRefs[run.hand].current?.stopClip()
-    runRef.current = null
-    setRunning(null)
-    const next = {
-      ...progress,
-      [run.chunkKey]: { ...(progress[run.chunkKey] ?? {}), [run.step]: true },
-    }
-    saveProgress(next)
-    const n = STEPS.find((s) => !next[run.chunkKey][s])
-    if (n) {
-      setStatus(
-        '✓ ' + STEP_INFO[run.step].title + ' done for “' + run.chunkLabel + '”! Next: ' +
-          (STEPS.indexOf(n) + 1) + '. ' + STEP_INFO[n].title + ' ' + STEP_INFO[n].icon,
-      )
-    } else {
-      setStatus('🎉 All done for “' + run.chunkLabel + '”! Listen, Left, Right and Both hands finished.')
-    }
-  }
-
-  const startStep = async (step: RoutineStep) => {
-    if (!chunk) {
-      setStatus('Add chunks first, then select one.')
-      return
-    }
-    stopRun()
-    const gen = genRef.current
-    const stepHand: HandOption = step === 'listen' ? 'both' : step
-    const w = chunkWindow(stepHand)
-    if (!w || !(w.endSec > w.startSec + 0.05)) {
-      setStatus('Set this chunk’s end after its start.')
-      return
-    }
-    if (gen !== genRef.current) return
-    if (handRef.current !== stepHand) {
-      setHand(stepHand)
-      onHandChange?.(stepHand)
-      await new Promise((r) => setTimeout(r, 900))
-      if (gen !== genRef.current) return
-    }
-    const run: RunState = {
-      step,
-      hand: stepHand,
-      startSec: w.startSec,
-      endSec: w.endSec,
-      chunkKey: chunk.key,
-      chunkLabel: chunk.label,
-      sawProgress: false,
-      startedAt: Date.now(),
-    }
-    runRef.current = run
-    setRunning({ ...run })
-    setStatus(
-      STEP_INFO[step].icon + ' Playing “' + chunk.label + '” (' + VIDEOS[stepHand].title + ')',
-    )
-
-    const player = ytRefs[run.hand].current
-    if (!player) return
-    player.playClip(run.startSec, run.endSec)
-
-    if (pollRef.current != null) window.clearInterval(pollRef.current)
-    pollRef.current = window.setInterval(() => {
-      const cur = runRef.current
-      if (!cur || cur !== run) return
-      const p = ytRefs[run.hand].current
-      if (!p) return
-      const t = p.getCurrentTime()
-      if (t > run.startSec + 0.3 && t < run.endSec - 0.05) run.sawProgress = true
-      const reachedEnd = t >= run.endSec - 0.12 && (run.sawProgress || t >= run.startSec)
-      const stuck = !run.sawProgress && Date.now() - run.startedAt > 20000 && t < run.startSec + 0.3
-      if (stuck) {
-        stopRun('The video did not start playing. Tap the video’s play button once, then try again.')
-        return
-      }
-      if (!reachedEnd) return
-      finishRun(run)
-    }, 100)
-  }
 
   // ---- quick chunk creation ----
   const handleSaveNewChunk = () => {
@@ -386,7 +251,21 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
       const h = handRef.current
       removedRef.current[h] = [...new Set([...removedRef.current[h], id])]
     }
-    applySections(sections.filter((s) => s.id !== id))
+    applySections(sectionsRef.current.filter((s) => s.id !== id))
+  }
+
+  const handleUndoDelete = (s: PracticeSection, index: number) => {
+    stopRun()
+    const h = handRef.current
+    const builtIn = builtInChunks(`cradle-song::${h}`) ?? []
+    if (builtIn.some((b) => b.id === s.id)) {
+      removedRef.current[h] = removedRef.current[h].filter((id) => id !== s.id)
+    }
+    const next = [...sectionsRef.current]
+    const insertIdx = Math.max(0, Math.min(index, next.length))
+    next.splice(insertIdx, 0, s)
+    applySections(next)
+    setStatus(`Restored chunk "${s.label}".`)
   }
 
   const markYt = (id: string, which: 'start' | 'end') => {
@@ -401,14 +280,6 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
     setStatus('Marked ' + which + ' at ' + formatSec(t) + 's (' + VIDEOS[handRef.current].title + ' video).')
   }
 
-  const resetChunkProgress = () => {
-    if (!chunk) return
-    const next = { ...progress }
-    delete next[chunk.key]
-    saveProgress(next)
-  }
-
-  const nextStep: RoutineStep | null = STEPS.find((s) => !chunkProgress[s]) ?? null
   const activeVideo = VIDEOS[hand]
 
   const timelineItems: TimelineChunkItem[] = sections.map((s) => {
@@ -425,7 +296,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
   return (
     <div className="cradle-practice card">
       <div className="cradle-header">
-        <h2>Listen &amp; practise</h2>
+        <h2>Listen &amp; mark chunks</h2>
       </div>
 
       {status && (
@@ -436,26 +307,26 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
 
       {/* Hand video switcher */}
       {!hideHandSwitcher && (
-      <div className="cradle-hand-switcher" role="group" aria-label="Choose video">
-        {HANDS.map((h) => (
-          <button
-            key={h}
-            type="button"
-            className={'cradle-hand-btn' + (hand === h ? ' is-active' : '')}
-            aria-pressed={hand === h}
-            data-hand={h}
-            onClick={() => {
-              if (runRef.current) stopRun()
-              pauseAll()
-              setHand(h)
-              onHandChange?.(h)
-            }}
-          >
-            <span className="cradle-hand-icon" aria-hidden="true">{VIDEOS[h].icon}</span>
-            <span className="cradle-hand-title">{VIDEOS[h].title}</span>
-          </button>
-        ))}
-      </div>
+        <div className="cradle-hand-switcher" role="group" aria-label="Choose video">
+          {HANDS.map((h) => (
+            <button
+              key={h}
+              type="button"
+              className={'cradle-hand-btn' + (hand === h ? ' is-active' : '')}
+              aria-pressed={hand === h}
+              data-hand={h}
+              onClick={() => {
+                stopRun()
+                pauseAll()
+                setHand(h)
+                onHandChange?.(h)
+              }}
+            >
+              <span className="cradle-hand-icon" aria-hidden="true">{VIDEOS[h].icon}</span>
+              <span className="cradle-hand-title">{VIDEOS[h].title}</span>
+            </button>
+          ))}
+        </div>
       )}
 
       {/* Video Stack */}
@@ -478,10 +349,10 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
       </div>
       <p className="hint cradle-video-label">Showing: {activeVideo.title} video</p>
 
-      {/* MERGED CARD: Chunks & practice */}
+      {/* MERGED CARD: Chunks */}
       <div className="cradle-merged-card card">
         <div className="cradle-chunk-header">
-          <h3>Chunks &amp; practice</h3>
+          <h3>Chunks</h3>
           <button
             type="button"
             className="btn tiny ghost"
@@ -647,6 +518,8 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
                   replayChunk(s)
                 }
               }}
+              onDeleteChunk={(s) => deleteSection(s.id)}
+              onUndoDelete={handleUndoDelete}
               getPlayer={() => ytRefs[handRef.current].current}
               videoKey={hand}
               mode={mode}
@@ -676,70 +549,6 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
               </div>
             )}
           </>
-        )}
-
-        {/* Counted Routine */}
-        {chunk && (
-          <div className="cradle-routine-block">
-            <div className="cradle-routine-head">
-              <h4>Practise — {chunk.label}</h4>
-            </div>
-
-            {running && (
-              <div className="cradle-active-banner" data-testid="cradle-counter">
-                <div className="cradle-active-info">
-                  <span className="cradle-active-title">
-                    {STEP_INFO[running.step].icon}{' '}
-                    {running.step === 'listen' ? 'Listening (Both Hands)' : STEP_INFO[running.step].title}
-                  </span>
-                  <span className="cradle-active-counter">Playing once…</span>
-                </div>
-                <button type="button" className="btn danger cradle-stop-btn" onClick={() => stopRun('Stopped.')}>
-                  ⏹ Stop
-                </button>
-              </div>
-            )}
-
-            <ol className="cradle-steps-grid">
-              {STEPS.map((st, i) => {
-                const done = !!chunkProgress[st]
-                const isNext = nextStep === st
-                const isActive = running?.step === st
-                return (
-                  <li
-                    key={st}
-                    className={
-                      'cradle-step-card' + (done ? ' is-complete' : '') + (isActive ? ' is-active' : '') +
-                      (isNext && !running ? ' is-next' : '')
-                    }
-                    data-step={st}
-                  >
-                    <div className="cradle-step-top">
-                      <span className="cradle-step-badge">Step {i + 1}</span>
-                      {done && <span className="cradle-tick">✓ Done</span>}
-                    </div>
-                    <h4>
-                      <span aria-hidden="true">{STEP_INFO[st].icon}</span> {STEP_INFO[st].title}
-                    </h4>
-                    <p className="hint">{STEP_INFO[st].hint}</p>
-                    <button
-                      type="button"
-                      className={'btn ' + (isNext ? 'primary' : 'secondary') + ' cradle-step-btn'}
-                      disabled={!!running}
-                      onClick={() => void startStep(st)}
-                    >
-                      ▶ {st === 'listen' ? 'Listen' : done ? 'Again' : 'Start'}
-                    </button>
-                  </li>
-                )
-              })}
-            </ol>
-            {STEPS.some((s) => chunkProgress[s]) && (
-              <button type="button" className="btn tiny ghost cradle-reset" onClick={resetChunkProgress} disabled={!!running}>
-                Reset ticks for this chunk
-              </button>
-            )}
-          </div>
         )}
       </div>
 

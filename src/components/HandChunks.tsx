@@ -8,6 +8,7 @@ import {
   savePiecePracticeSections,
 } from '../lib/storage'
 import type { YouTubePlayerHandle } from './YouTubePlayer'
+import { ChunkTimeline, type TimelineChunkItem } from './ChunkTimeline'
 
 interface Props {
   pieceId: string
@@ -158,6 +159,12 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
     setStatus(`Removed “${c.label}” from this browser’s list.`)
   }
 
+  const timelineItems: TimelineChunkItem[] = chunks.map((c) => ({
+    section: c,
+    startSec: c.youtubeStartSec,
+    endSec: c.youtubeEndSec,
+  }))
+
   return (
     <div className="hand-chunks card">
       <h3>Chunks — {handLabel}</h3>
@@ -203,27 +210,15 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
       {loaded && chunks.length === 0 ? (
         <p className="hint">No chunks saved yet for {handLabel}.</p>
       ) : (
-        <div className="cradle-chunk-chips" role="group" aria-label={`Saved chunks for ${handLabel}`}>
-          {chunks.map((c) => (
-            <div key={c.id} className={'cradle-chip-item' + (selectedId === c.id ? ' is-active' : '')}>
-              <button type="button" className={'cradle-chip' + (selectedId === c.id ? ' is-active' : '')}
-                aria-pressed={selectedId === c.id} onClick={() => replay(c)}>
-                <span className="cradle-chip-title">{c.label}</span>
-                <span className="cradle-chip-times">
-                  ({fmt(c.youtubeStartSec)}s → {fmt(c.youtubeEndSec)}s)
-                </span>
-              </button>
-              <button type="button" className="btn tiny secondary cradle-replay-btn" onClick={() => replay(c)}
-                aria-label={`Replay ${c.label}`}>
-                ▶ Replay
-              </button>
-              <button type="button" className="btn tiny ghost cradle-editor-delete" onClick={() => remove(c)}
-                aria-label={`Remove ${c.label}`}>
-                ✕
-              </button>
-            </div>
-          ))}
-        </div>
+        <ChunkTimeline
+          chunks={timelineItems}
+          selectedId={selectedId}
+          onSelectChunk={(c) => replay(c)}
+          onDeleteChunk={(c) => remove(c)}
+          getPlayer={() => youtubeRef.current}
+          videoKey={templateKey}
+          ariaLabel={`Saved chunks timeline for ${handLabel}`}
+        />
       )}
       {source === 'old-template' && (
         <p className="hint">Showing this piece’s earlier saved sections as a starting point.</p>

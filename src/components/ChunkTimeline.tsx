@@ -325,14 +325,20 @@ export function ChunkTimeline({
                 {onDeleteChunk && (
                   <button
                     type="button"
-                    className="btn tiny ghost timeline-label-delete cradle-editor-delete"
+                    className="btn tiny ghost timeline-label-delete timeline-label-pause cradle-editor-delete"
                     onClick={(e) => {
+                      if (wasSwipedRef.current) return
                       e.stopPropagation()
-                      handleDelete(item.section)
+                      if (openRowId) {
+                        setOpenRowId(null)
+                        return
+                      }
+                      getPlayer()?.pause()
                     }}
-                    aria-label={`Remove ${item.section.label}`}
+                    aria-label={`Pause ${item.section.label}`}
+                    title="Pause"
                   >
-                    ✕
+                    ⏸
                   </button>
                 )}
               </div>

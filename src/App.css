@@ -2008,3 +2008,27 @@ input.input-readonly {
 .template-export-status {
   margin-top: 0.5rem;
 }
+
+/* —— Video controls (v6): one compact row on iPhone —— */
+.yt-controls {
+  gap: 0.25rem;
+}
+
+.yt-controls .btn {
+  white-space: nowrap;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.5rem 0.3rem;
+  font-size: 0.82rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* —— Cradle Song on phones: less side padding so the video controls stay on one row down to 320px —— */
+@media (max-width: 480px) {
+  .cradle-practice .youtube-wrap {
+    padding-left: 0.6rem;
+    padding-right: 0.6rem;
+  }
+}

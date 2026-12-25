@@ -458,17 +458,31 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
           </div>
         </div>
         <div className="yt-controls" role="group" aria-label="YouTube playback">
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => skip(-SKIP_SEC)}
+            disabled={!ready}
+            aria-label="Skip 10 seconds back"
+            title="Skip 10 seconds back"
+          >
+            ⏪
+          </button>
           <button type="button" className="btn primary" onClick={play} disabled={!ready}>
             ▶ Play
           </button>
           <button type="button" className="btn secondary" onClick={pause} disabled={!ready}>
             ⏸ Pause
           </button>
-          <button type="button" className="btn ghost" onClick={() => skip(-SKIP_SEC)} disabled={!ready}>
-            ⏪ Skip ~{SKIP_SEC}s back
-          </button>
-          <button type="button" className="btn ghost" onClick={() => skip(SKIP_SEC)} disabled={!ready}>
-            Skip ~{SKIP_SEC}s forward ⏩
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => skip(SKIP_SEC)}
+            disabled={!ready}
+            aria-label="Skip 10 seconds forward"
+            title="Skip 10 seconds forward"
+          >
+            ⏩
           </button>
         </div>
         {ready && (

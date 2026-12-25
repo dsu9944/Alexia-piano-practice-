@@ -74,17 +74,21 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
   const removedRef = useRef<Record<HandOption, string[]>>({ lh: [], rh: [], both: [] })
   const [status, setStatus] = useState<string | null>(null)
   const [editorOpen, setEditorOpen] = useState(false)
+  const editorRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (editorOpen && editorRef.current) {
+      editorRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [editorOpen])
 
   // Quick Chunk Creator fields
   const [newStartSec, setNewStartSec] = useState('')
   const [newEndSec, setNewEndSec] = useState('')
   const [newName, setNewName] = useState('')
 
-  // Chunk choice: single section, range, or whole song
-  const [mode, setMode] = useState<'single' | 'range' | 'whole'>('single')
+  // Chunk choice: single section
   const [selectedIdx, setSelectedIdx] = useState(0)
-  const [rangeFrom, setRangeFrom] = useState(0)
-  const [rangeTo, setRangeTo] = useState(1)
 
   const pollRef = useRef<number | null>(null)
 
@@ -141,30 +145,13 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
   const lastIdx = Math.max(0, sections.length - 1)
   const chunk = (() => {
     if (sections.length === 0) return null
-    let a = 0
-    let b = lastIdx
-    if (mode === 'single') {
-      a = b = Math.min(selectedIdx, lastIdx)
-    } else if (mode === 'range') {
-      a = Math.min(Math.min(rangeFrom, lastIdx), Math.min(rangeTo, lastIdx))
-      b = Math.max(Math.min(rangeFrom, lastIdx), Math.min(rangeTo, lastIdx))
-    }
-    const first = sections[a]
-    const last = sections[b]
-    if (!first || !last) return null
-    const label =
-      mode === 'whole'
-        ? 'Whole song'
-        : a === b
-          ? first.label
-          : first.label + ' → ' + last.label
-    const key = mode === 'whole' ? 'whole' : a === b ? first.id : 'range-' + first.id + '-' + last.id
-    return { a, b, first, last, label, key }
+    const idx = Math.min(selectedIdx, lastIdx)
+    return sections[idx] ?? null
   })()
 
   const chunkWindow = (h: HandOption) => {
     if (!chunk) return null
-    return { startSec: windowFor(chunk.first, h).startSec, endSec: windowFor(chunk.last, h).endSec }
+    return windowFor(chunk, h)
   }
 
   const clearTimers = () => {
@@ -448,73 +435,14 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
           </div>
         ) : (
           <>
-            <div className="cradle-mode-buttons" role="group" aria-label="Chunk type">
-              {(
-                [
-                  ['single', 'One chunk'],
-                  ['range', '🔗 Join chunks'],
-                  ['whole', '🎵 Whole song'],
-                ] as const
-              ).map(([m, label]) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={'btn tiny ' + (mode === m ? 'primary' : 'ghost')}
-                  aria-pressed={mode === m}
-                  onClick={() => {
-                    stopRun()
-                    setMode(m)
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {mode === 'range' && (
-              <div className="cradle-range-picker">
-                <label>
-                  From
-                  <select
-                    className="piece-select cradle-select-sm"
-                    value={Math.min(rangeFrom, lastIdx)}
-                    onChange={(e) => {
-                      stopRun()
-                      setRangeFrom(Number(e.target.value))
-                    }}
-                  >
-                    {sections.map((s, i) => (
-                      <option key={s.id} value={i}>{s.label}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  To
-                  <select
-                    className="piece-select cradle-select-sm"
-                    value={Math.min(rangeTo, lastIdx)}
-                    onChange={(e) => {
-                      stopRun()
-                      setRangeTo(Number(e.target.value))
-                    }}
-                  >
-                    {sections.map((s, i) => (
-                      <option key={s.id} value={i}>{s.label}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            )}
-
             <ChunkTimeline
               chunks={timelineItems}
-              selectedId={chunk ? (mode === 'single' ? chunk.first.id : null) : null}
+              selectedId={chunk ? chunk.id : null}
               onSelectChunk={(s) => {
                 stopRun()
                 const idx = sections.findIndex((x) => x.id === s.id)
                 if (idx >= 0) {
                   setSelectedIdx(idx)
-                  setMode('single')
                   replayChunk(s)
                 }
               }}
@@ -522,7 +450,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
               onUndoDelete={handleUndoDelete}
               getPlayer={() => ytRefs[handRef.current].current}
               videoKey={hand}
-              mode={mode}
+              mode="single"
               activeRange={currentActiveWindow}
               ariaLabel={`Saved chunks timeline for Cradle Song ${activeVideo.title}`}
             />
@@ -533,19 +461,6 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
                   Practising: <strong>{chunk.label}</strong> ({formatSec(chunkWindow(hand)?.startSec ?? 0)}s →{' '}
                   {formatSec(chunkWindow(hand)?.endSec ?? 0)}s)
                 </p>
-                <button
-                  type="button"
-                  className="btn secondary tiny cradle-replay-main"
-                  onClick={() => {
-                    const w = chunkWindow(hand)
-                    if (w) {
-                      stopRun()
-                      ytRefs[hand].current?.playClip(w.startSec, w.endSec)
-                    }
-                  }}
-                >
-                  ▶ Replay chunk
-                </button>
               </div>
             )}
           </>
@@ -554,7 +469,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
 
       {/* Section Editor */}
       {editorOpen && (
-        <div className="cradle-editor card">
+        <div ref={editorRef} className="cradle-editor card">
           <h3>Edit sections for {activeVideo.title}</h3>
           <p className="hint">
             Saved sections are specific to the {activeVideo.title} video template.

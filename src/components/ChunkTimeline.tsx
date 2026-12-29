@@ -14,6 +14,8 @@ interface Props {
   onSelectChunk: (section: PracticeSection) => void
   onDeleteChunk?: (section: PracticeSection) => void
   onUndoDelete?: (section: PracticeSection, index: number) => void
+  /** Show an Edit button on each row (edit timestamps after saving). */
+  onEditChunk?: (section: PracticeSection) => void
   /** Player(s) for the video on screen. For Cradle Song pass the player of the hand video being shown. */
   getPlayer: () => YouTubePlayerHandle | null
   /** Changes when the video on screen changes (e.g. hand switch), so the duration is read again. */
@@ -30,8 +32,8 @@ function fmtClock(sec: number): string {
 }
 
 function fmtSec(sec: number): string {
-  if (!Number.isFinite(sec) || sec < 0) return '0.0s'
-  return `${(Math.round(sec * 10) / 10).toFixed(1)}s`
+  if (!Number.isFinite(sec) || sec < 0) return '0.000s'
+  return `${(Math.round(sec * 1000) / 1000).toFixed(3)}s`
 }
 
 export function ChunkTimeline({
@@ -40,6 +42,7 @@ export function ChunkTimeline({
   onSelectChunk,
   onDeleteChunk,
   onUndoDelete,
+  onEditChunk,
   getPlayer,
   videoKey,
   mode = 'single',
@@ -322,6 +325,25 @@ export function ChunkTimeline({
                 >
                   ▶
                 </button>
+                {onEditChunk && (
+                  <button
+                    type="button"
+                    className="btn tiny secondary timeline-label-edit"
+                    onClick={(e) => {
+                      if (wasSwipedRef.current) return
+                      e.stopPropagation()
+                      if (openRowId) {
+                        setOpenRowId(null)
+                        return
+                      }
+                      onEditChunk(item.section)
+                    }}
+                    aria-label={`Edit ${item.section.label}`}
+                    title="Edit times"
+                  >
+                    ✏️
+                  </button>
+                )}
                 {onDeleteChunk && (
                   <button
                     type="button"

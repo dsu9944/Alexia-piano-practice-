@@ -1,3 +1,4 @@
+import { PIECES } from '../data/pieces'
 import { builtInChunks } from '../data/chunkTemplates'
 import type {
   PieceNotes,
@@ -396,6 +397,8 @@ function remapSelectedPieceId(): boolean {
     if (!cur) return false
     const next = PIECE_ID_MIGRATE[cur]
     if (!next || next === cur) return false
+    // Ids that are real pieces again (e.g. 'ecossaise-rh' after hands were added back) stay selected.
+    if (PIECES.some((p) => p.id === cur)) return false
     meta.selectedPieceId = next
     localStorage.setItem(META_KEY, JSON.stringify(meta))
     return true

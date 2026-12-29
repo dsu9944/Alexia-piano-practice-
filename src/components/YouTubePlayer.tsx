@@ -218,14 +218,14 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
           }
           lastSeekTargetRef.current = null
 
-          if (t >= clip.endSec - 0.05) {
+          if (t >= clip.endSec - 0.01) {
             player.pauseVideo()
             clearClipWatchTimer()
           }
         } catch {
           clearClipWatchTimer()
         }
-      }, 100)
+      }, 25)
     }
 
     const playClip = (startSec: number, endSec: number) => {

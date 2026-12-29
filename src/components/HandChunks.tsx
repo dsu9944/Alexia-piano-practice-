@@ -9,6 +9,8 @@ import {
 } from '../lib/storage'
 import type { YouTubePlayerHandle } from './YouTubePlayer'
 import { ChunkTimeline, type TimelineChunkItem } from './ChunkTimeline'
+import { TimeEditor, type EditableItem } from './TimeEditor'
+import { fmtMs, roundMs } from '../lib/timeFmt'
 
 interface Props {
   pieceId: string
@@ -17,11 +19,9 @@ interface Props {
   youtubeRef: RefObject<YouTubePlayerHandle | null>
 }
 
-function round1(n: number): number {
-  return Math.round(n * 10) / 10
-}
+const round1 = roundMs
 function fmt(n: number): string {
-  return Number.isFinite(n) ? round1(n).toFixed(1) : '0.0'
+  return fmtMs(n)
 }
 function newId(): string {
   return 'chunk-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7)
@@ -45,6 +45,63 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const loadGen = useRef(0)
+  const [editorOpen, setEditorOpen] = useState(false)
+  const [editId, setEditId] = useState<string | null>(null)
+  const editorRef = useRef<HTMLDivElement | null>(null)
+  const chunksRef = useRef(chunks)
+  chunksRef.current = chunks
+  const removedRef = useRef(removed)
+  removedRef.current = removed
+
+  useEffect(() => {
+    if (editorOpen && editorRef.current) {
+      editorRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [editorOpen, editId])
+
+  const openEditor = (id: string | null) => {
+    setEditId(id)
+    setEditorOpen(true)
+  }
+
+  const updateChunk = (id: string, patch: { startSec?: number; endSec?: number }) => {
+    const next = chunksRef.current.map((c) =>
+      c.id === id
+        ? {
+            ...c,
+            ...(patch.startSec !== undefined ? { youtubeStartSec: roundMs(patch.startSec) } : {}),
+            ...(patch.endSec !== undefined ? { youtubeEndSec: roundMs(patch.endSec) } : {}),
+          }
+        : c,
+    )
+    void persist(next, removedRef.current)
+  }
+  const renameChunk = (id: string, label: string) => {
+    void persist(
+      chunksRef.current.map((c) => (c.id === id ? { ...c, label } : c)),
+      removedRef.current,
+    )
+  }
+
+  // Desktop keyboard shortcuts: S = mark start, E = mark end (not while typing).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
+      const k = e.key.toLowerCase()
+      if (k === 's') {
+        e.preventDefault()
+        markStart()
+      } else if (k === 'e') {
+        e.preventDefault()
+        markEnd()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     const gen = ++loadGen.current
@@ -178,7 +235,20 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
 
   return (
     <div className="hand-chunks card">
-      <h3>Chunks — {handLabel}</h3>
+      <div className="cradle-chunk-header chunks-header">
+        <h3>Chunks — {handLabel}</h3>
+        <button
+          type="button"
+          className="btn tiny ghost edit-sections-btn"
+          aria-expanded={editorOpen}
+          onClick={() => {
+            setEditId(null)
+            setEditorOpen((v) => !v)
+          }}
+        >
+          {editorOpen ? 'Hide section editor' : '⚙️ Edit sections'}
+        </button>
+      </div>
       {status && (
         <p className="section-status" role="status">
           {status}
@@ -189,20 +259,20 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
           <div className="quick-chunk-field">
             <label htmlFor="hc-start">Start (sec)</label>
             <div className="quick-chunk-input-wrap">
-              <input id="hc-start" type="number" inputMode="decimal" step="0.1" min="0" value={start}
+              <input id="hc-start" type="number" inputMode="decimal" step="0.001" min="0" value={start}
                 onChange={(e) => setStart(e.target.value)} />
-              <button type="button" className="btn secondary tiny" onClick={markStart}>
-                Mark start
+              <button type="button" className="btn secondary big-mark big-mark-start" onClick={markStart}>
+                ● Mark start
               </button>
             </div>
           </div>
           <div className="quick-chunk-field">
             <label htmlFor="hc-end">End (sec)</label>
             <div className="quick-chunk-input-wrap">
-              <input id="hc-end" type="number" inputMode="decimal" step="0.1" min="0" value={end}
+              <input id="hc-end" type="number" inputMode="decimal" step="0.001" min="0" value={end}
                 onChange={(e) => setEnd(e.target.value)} />
-              <button type="button" className="btn secondary tiny" onClick={markEnd}>
-                Mark end
+              <button type="button" className="btn secondary big-mark big-mark-end" onClick={markEnd}>
+                ■ Mark end
               </button>
             </div>
           </div>
@@ -216,6 +286,10 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
             💾 Save chunk
           </button>
         </div>
+        <p className="hint mark-hint">
+          Tap the big Mark start / Mark end buttons while the video plays (they use the exact moment you tap, to the
+          millisecond). On a computer you can also press S for start and E for end.
+        </p>
       </div>
 
       {loaded && chunks.length === 0 ? (
@@ -227,6 +301,7 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
           onSelectChunk={(c) => replay(c)}
           onDeleteChunk={(c) => remove(c)}
           onUndoDelete={handleUndoDelete}
+          onEditChunk={(c) => openEditor(c.id)}
           getPlayer={() => youtubeRef.current}
           videoKey={templateKey}
           ariaLabel={`Saved chunks timeline for ${handLabel}`}
@@ -236,6 +311,38 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
         <p className="hint">Showing this piece’s earlier saved sections as a starting point.</p>
       )}
       {source === 'built-in' && <p className="hint">Showing the chunks saved with the app.</p>}
+
+      {editorOpen && (
+        <div ref={editorRef}>
+          <TimeEditor
+            title={`Edit sections — ${handLabel}`}
+            items={(editId ? chunks.filter((c) => c.id === editId) : chunks)
+              .slice()
+              .sort((a, b) => (editId ? 0 : a.youtubeStartSec - b.youtubeStartSec || a.youtubeEndSec - b.youtubeEndSec))
+              .map(
+                (c): EditableItem => ({
+                  id: c.id,
+                  label: c.label,
+                  startSec: c.youtubeStartSec,
+                  endSec: c.youtubeEndSec,
+                }),
+              )}
+            getPlayer={() => youtubeRef.current}
+            onChange={updateChunk}
+            onRename={renameChunk}
+            onClose={() => {
+              setEditorOpen(false)
+              setEditId(null)
+            }}
+            emptyText={`No chunks saved yet for ${handLabel}.`}
+          />
+          {editId && chunks.length > 1 && (
+            <button type="button" className="btn secondary te-show-all" onClick={() => setEditId(null)}>
+              Show all {chunks.length} sections
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

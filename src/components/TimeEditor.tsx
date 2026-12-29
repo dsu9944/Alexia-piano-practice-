@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { fmtMs, parseSec, roundMs } from '../lib/timeFmt'
 
 /** Minimal player controls the editor needs (YouTube player or Alexia's take player). */
@@ -35,91 +35,83 @@ interface Props {
 
 type Which = 'start' | 'end'
 
-const NUDGES = [-1, -0.1, -0.05, -0.01, 0.01, 0.05, 0.1, 1]
-const PREVIEW_LENGTHS = [0.5, 1, 2]
-const PREVIEW_LEN_KEY = 'alexia-piano-preview-length'
-const PAST_END_SEC = 0.5
-const LEAD_IN_SEC = 1.5
+const STEPS = [0.01, 0.05, 0.1]
+const STEP_KEY = 'alexia-piano-edit-step'
+/** Seconds of context shown on each side of the section on the timeline. */
+const PAD_SEC = 2
+/** Loop window around the selected handle. */
+const WINDOW_SEC = 1
+const MIN_GAP = 0.011
 
-function loadPreviewLen(): number {
+function loadStep(): number {
   try {
-    const v = Number(localStorage.getItem(PREVIEW_LEN_KEY))
-    if (PREVIEW_LENGTHS.includes(v)) return v
+    const v = Number(localStorage.getItem(STEP_KEY))
+    if (STEPS.includes(v)) return v
   } catch {
     /* ignore */
   }
-  return 1
+  return 0.05
 }
 
-function nudgeLabel(d: number): string {
-  const sign = d < 0 ? '−' : '+'
-  const a = Math.abs(d)
-  if (a >= 1) return `${sign}${a}s`
-  return `${sign}${Math.round(a * 1000)}ms`
-}
-
-function lenLabel(l: number): string {
-  return `${l}s`
+function stepLabel(s: number): string {
+  return `${Math.round(s * 1000)}ms`
 }
 
 function TimeInput({
   value,
-  disabled,
   ariaLabel,
   onCommit,
+  onDone,
 }: {
   value: number
-  disabled?: boolean
   ariaLabel: string
   onCommit: (v: number) => void
+  onDone: () => void
 }) {
-  const [draft, setDraft] = useState<string | null>(null)
-  const shown = draft ?? fmtMs(value)
+  const [draft, setDraft] = useState(fmtMs(value))
   const commit = () => {
-    if (draft == null) return
     const n = parseSec(draft)
-    setDraft(null)
     if (n != null && roundMs(Math.max(0, n)) !== roundMs(value)) onCommit(roundMs(Math.max(0, n)))
+    onDone()
   }
   return (
     <input
       type="text"
       inputMode="decimal"
-      className="te-input"
-      value={shown}
-      disabled={disabled}
-      readOnly={disabled}
+      className="te-input te2-type"
+      value={draft}
+      autoFocus
       aria-label={ariaLabel}
-      onFocus={(e) => {
-        setDraft(fmtMs(value))
-        e.currentTarget.select()
-      }}
+      onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.preventDefault()
           e.currentTarget.blur()
+        } else if (e.key === 'Escape') {
+          e.preventDefault()
+          onDone()
         }
       }}
     />
   )
 }
 
-interface LiveState {
+interface DragState {
   id: string
   which: Which
-}
-interface TapState {
-  id: string
-  which: Which
-  from: number
+  pointerId: number
+  lo: number
+  hi: number
+  left: number
+  width: number
 }
 
 /**
- * Edit saved lines/bars after creating them: millisecond timestamps, nudge buttons,
- * mark from the current playback position, listen previews, live looping adjustment
- * and tap-to-mark while playing.
+ * Compact section timestamp editor: a timeline with draggable start/end handles,
+ * one pair of nudge arrows for the selected handle, a step switch, a loop toggle
+ * and a Mark button. Times are stored to the millisecond.
  */
 export function TimeEditor({
   title,
@@ -135,17 +127,22 @@ export function TimeEditor({
 }: Props) {
   const [msg, setMsg] = useState<string | null>(null)
   const [now, setNow] = useState(0)
-  const [previewLen, setPreviewLen] = useState<number>(loadPreviewLen)
-  const [live, setLive] = useState<LiveState | null>(null)
-  const [tap, setTap] = useState<TapState | null>(null)
+  const [step, setStep] = useState<number>(loadStep)
+  const [sel, setSel] = useState<Record<string, Which>>({})
+  const [typing, setTyping] = useState<{ id: string; which: Which } | null>(null)
+  const [loopId, setLoopId] = useState<string | null>(null)
+  const [, forceTick] = useState(0)
+
   const getPlayerRef = useRef(getPlayer)
   getPlayerRef.current = getPlayer
   const itemsRef = useRef(items)
   itemsRef.current = items
-  const previewLenRef = useRef(previewLen)
-  previewLenRef.current = previewLen
-  const liveRef = useRef(live)
-  liveRef.current = live
+  const selRef = useRef(sel)
+  selRef.current = sel
+  const loopRef = useRef(loopId)
+  loopRef.current = loopId
+  const dragRef = useRef<DragState | null>(null)
+  const frozenView = useRef<Record<string, { lo: number; hi: number }>>({})
 
   useEffect(() => {
     const read = () => {
@@ -156,18 +153,9 @@ export function TimeEditor({
         /* not ready */
       }
     }
-    const id = window.setInterval(read, 100)
+    const id = window.setInterval(read, 60)
     return () => window.clearInterval(id)
   }, [])
-
-  const choosePreviewLen = (l: number) => {
-    setPreviewLen(l)
-    try {
-      localStorage.setItem(PREVIEW_LEN_KEY, String(l))
-    } catch {
-      /* ignore */
-    }
-  }
 
   const duration = () => {
     try {
@@ -178,24 +166,40 @@ export function TimeEditor({
     }
   }
 
-  const currentTime = () => {
-    getPlayerRef.current()?.releaseClip?.()
-    return roundMs(Math.max(0, getPlayerRef.current()?.getCurrentTime() ?? 0))
+  const selectedOf = (it: EditableItem): Which => {
+    if (it.startLocked) return 'end'
+    return sel[it.id] ?? 'end'
+  }
+  const selectedOfRef = (it: EditableItem): Which => {
+    if (it.startLocked) return 'end'
+    return selRef.current[it.id] ?? 'end'
   }
 
-  /** Window played by the live loop around a point, using the latest saved times. */
-  const liveWindow = (it: EditableItem, which: Which): { from: number; to: number } => {
-    const len = previewLenRef.current
-    if (which === 'start') {
-      return { from: it.startSec, to: Math.min(it.endSec, it.startSec + len) }
+  const select = (it: EditableItem, which: Which) => {
+    if (which === 'start' && it.startLocked) return
+    setSel((p) => (p[it.id] === which ? p : { ...p, [it.id]: which }))
+  }
+
+  const chooseStep = (s: number) => {
+    setStep(s)
+    try {
+      localStorage.setItem(STEP_KEY, String(s))
+    } catch {
+      /* ignore */
     }
-    return { from: Math.max(it.startSec, it.endSec - len), to: it.endSec }
   }
 
-  // Live loop: replay the short window around the point; each new loop reads the latest times,
-  // so nudges are heard on the next loop without stopping.
+  /** Loop window: ~1s after the start, or the last ~1s before the end. */
+  const loopWindow = (it: EditableItem, which: Which): { from: number; to: number } => {
+    if (which === 'start') return { from: it.startSec, to: Math.min(it.endSec, it.startSec + WINDOW_SEC) }
+    return { from: Math.max(it.startSec, it.endSec - WINDOW_SEC), to: it.endSec }
+  }
+
+  // Loop: replay the short window around the selected handle. Each new repeat reads the
+  // latest saved times and the currently selected handle, so drags, nudges and marks are
+  // heard on the next repeat without stopping.
   useEffect(() => {
-    if (!live) return
+    if (!loopId) return
     let cancelled = false
     let clipFrom = 0
     let clipTo = 0
@@ -205,9 +209,9 @@ export function TimeEditor({
 
     const begin = () => {
       const p = getPlayerRef.current()
-      const it = itemsRef.current.find((x) => x.id === live.id)
+      const it = itemsRef.current.find((x) => x.id === loopId)
       if (!p || !it) return
-      const w = liveWindow(it, live.which)
+      const w = loopWindow(it, selectedOfRef(it))
       clipFrom = w.from
       clipTo = Math.max(w.to, w.from + 0.15)
       startedAt = Date.now()
@@ -236,9 +240,7 @@ export function TimeEditor({
       else stillTicks = 0
       lastT = t
       const reachedEnd = t >= clipTo - 0.015
-      // Player stopped by itself (e.g. clip ended) and stayed still for ~150 ms.
       const stopped = stillTicks >= 5 && elapsed > 0.4
-      // Safety: far past the expected end.
       const overdue = elapsed > clipTo - clipFrom + 2.5
       if (reachedEnd || stopped || overdue) begin()
     }
@@ -249,10 +251,10 @@ export function TimeEditor({
       window.clearInterval(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live?.id, live?.which])
+  }, [loopId])
 
-  const stopLive = (pause = true) => {
-    if (liveRef.current) setLive(null)
+  const stopLoop = (pause = true) => {
+    if (loopRef.current) setLoopId(null)
     if (pause) {
       try {
         getPlayerRef.current()?.pause()
@@ -264,8 +266,7 @@ export function TimeEditor({
 
   useEffect(() => {
     return () => {
-      // stop looping when the editor closes
-      if (liveRef.current) {
+      if (loopRef.current) {
         try {
           getPlayerRef.current()?.pause()
         } catch {
@@ -275,113 +276,114 @@ export function TimeEditor({
     }
   }, [])
 
-  const isLive = (it: EditableItem, which: Which) => live?.id === it.id && live.which === which
-
-  const toggleLive = (it: EditableItem, which: Which) => {
-    setTap(null)
-    if (isLive(it, which)) {
-      stopLive()
-      setMsg('Live adjust stopped.')
+  const toggleLoop = (it: EditableItem) => {
+    if (loopId === it.id) {
+      stopLoop()
       return
     }
-    setLive({ id: it.id, which })
-    setMsg(
-      `🔁 Live adjust ${which} of ${it.label}: the short window around the ${which} loops. Nudge and listen — the change plays on the next loop.`,
-    )
+    setLoopId(it.id)
   }
 
-  const setStart = (it: EditableItem, v: number, why: string): number | null => {
+  const setStart = (it: EditableItem, v: number): number | null => {
+    if (it.startLocked) return null
     const s = roundMs(Math.max(0, Math.min(v, duration())))
     if (s >= it.endSec - 0.01) {
-      setMsg(`Start must be before the end (${fmtMs(it.endSec)}s).`)
+      setMsg(`Start must be before the end (${fmtMs(it.endSec)}).`)
       return null
     }
-    onChange(it.id, { startSec: s })
-    setMsg(`${it.label}: start ${why} ${fmtMs(s)}s.`)
+    if (s !== roundMs(it.startSec)) onChange(it.id, { startSec: s })
+    setMsg(null)
     return s
   }
-  const setEnd = (it: EditableItem, v: number, why: string): number | null => {
+  const setEnd = (it: EditableItem, v: number): number | null => {
     const e = roundMs(Math.max(0, Math.min(v, duration())))
     if (e <= it.startSec + 0.01) {
-      setMsg(`End must be after the start (${fmtMs(it.startSec)}s).`)
+      setMsg(`End must be after the start (${fmtMs(it.startSec)}).`)
       return null
     }
-    onChange(it.id, { endSec: e })
-    setMsg(`${it.label}: end ${why} ${fmtMs(e)}s.`)
+    if (e !== roundMs(it.endSec)) onChange(it.id, { endSec: e })
+    setMsg(null)
     return e
   }
+  const setWhich = (it: EditableItem, which: Which, v: number) => (which === 'start' ? setStart(it, v) : setEnd(it, v))
 
-  const nudge = (it: EditableItem, which: Which, d: number) => {
-    if (which === 'start') {
-      const s = setStart(it, roundMs(it.startSec + d), 'moved to')
-      if (s == null) return
-      if (isLive(it, 'start')) {
-        setMsg(`${it.label}: start moved to ${fmtMs(s)}s — listen on the next loop.`)
-        return
-      }
-      stopLive(false)
-      getPlayerRef.current()?.playClip(s, Math.min(it.endSec, s + previewLen))
-    } else {
-      const e = setEnd(it, roundMs(it.endSec + d), 'moved to')
-      if (e == null) return
-      if (isLive(it, 'end')) {
-        setMsg(`${it.label}: end moved to ${fmtMs(e)}s — listen on the next loop.`)
-        return
-      }
-      stopLive(false)
-      getPlayerRef.current()?.playClip(Math.max(it.startSec, e - previewLen), e)
+  const nudge = (it: EditableItem, dir: -1 | 1) => {
+    const which = selectedOf(it)
+    const cur = which === 'start' ? it.startSec : it.endSec
+    setWhich(it, which, roundMs(cur + dir * step))
+  }
+
+  const mark = (it: EditableItem) => {
+    const which = selectedOf(it)
+    getPlayerRef.current()?.releaseClip?.()
+    const t = roundMs(Math.max(0, getPlayerRef.current()?.getCurrentTime() ?? 0))
+    // releaseClip only forgets the clip limit; if looping, the loop keeps running and the
+    // new point is used on the next repeat. Re-arm the clip so it still stops at the window end.
+    const r = setWhich(it, which, t)
+    if (r != null && loopRef.current === it.id) {
+      // keep looping: nothing to do, next repeat reads the new time
     }
   }
 
-  const playFromStart = (it: EditableItem) => {
-    stopLive(false)
-    getPlayerRef.current()?.playClip(it.startSec, it.endSec)
-    setMsg(`▶ ${it.label} from ${fmtMs(it.startSec)}s to ${fmtMs(it.endSec)}s.`)
-  }
-  const playUpToEnd = (it: EditableItem) => {
-    stopLive(false)
-    const from = Math.max(it.startSec, it.endSec - previewLen)
-    getPlayerRef.current()?.playClip(from, it.endSec)
-    setMsg(`▶ ${it.label}: last ${fmtMs(it.endSec - from)}s, stopping at ${fmtMs(it.endSec)}s.`)
-  }
-  const playPastEnd = (it: EditableItem) => {
-    stopLive(false)
-    const from = Math.max(it.startSec, it.endSec - previewLen)
-    const to = Math.min(duration(), it.endSec + PAST_END_SEC)
-    getPlayerRef.current()?.playClip(from, to)
-    setMsg(
-      `▶ ${it.label}: from ${fmtMs(from)}s past the end (${fmtMs(it.endSec)}s) to ${fmtMs(to)}s — hear if the stop cuts a note early or late.`,
-    )
-  }
-  const playBeforeStart = (it: EditableItem) => {
-    stopLive(false)
-    const from = Math.max(0, it.startSec - PAST_END_SEC)
-    const to = Math.min(it.endSec, it.startSec + previewLen)
-    getPlayerRef.current()?.playClip(from, to)
-    setMsg(`▶ ${it.label}: from ${fmtMs(from)}s (just before the start) to ${fmtMs(to)}s.`)
+  // ---- timeline geometry ----
+  const viewFor = (it: EditableItem) => {
+    const frozen = frozenView.current[it.id]
+    if (frozen && dragRef.current?.id === it.id) return frozen
+    const lo = Math.max(0, it.startSec - PAD_SEC)
+    const d = duration()
+    const hi = Math.min(d, it.endSec + PAD_SEC)
+    return { lo, hi: Math.max(hi, lo + 0.5) }
   }
 
-  const startTapMark = (it: EditableItem, which: Which) => {
-    stopLive(false)
-    const point = which === 'start' ? it.startSec : it.endSec
-    const from = Math.max(0, point - LEAD_IN_SEC)
-    const to = Math.min(duration(), which === 'start' ? Math.max(it.endSec, point + 3) : point + 3)
-    getPlayerRef.current()?.playClip(from, to)
-    setTap({ id: it.id, which, from })
-    setMsg(`Playing from ${fmtMs(from)}s. Tap “Mark ${which} now” exactly when the note sounds.`)
-  }
-  const tapMarkNow = (it: EditableItem, which: Which) => {
-    const p = getPlayerRef.current()
-    const t = roundMs(Math.max(0, p?.getCurrentTime() ?? 0))
+  const onHandleDown = (e: ReactPointerEvent<HTMLDivElement>, it: EditableItem, which: Which) => {
+    if (it.disabled) return
+    if (which === 'start' && it.startLocked) return
+    e.preventDefault()
+    e.stopPropagation()
+    select(it, which)
+    const track = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect()
+    const v = viewFor(it)
+    frozenView.current[it.id] = v
+    dragRef.current = {
+      id: it.id,
+      which,
+      pointerId: e.pointerId,
+      lo: v.lo,
+      hi: v.hi,
+      left: track.left,
+      width: track.width,
+    }
     try {
-      p?.pause()
+      e.currentTarget.setPointerCapture(e.pointerId)
     } catch {
       /* ignore */
     }
-    if (which === 'start') setStart(it, t, 'marked at')
-    else setEnd(it, t, 'marked at')
-    setTap(null)
+    forceTick((n) => n + 1)
   }
+
+  const onHandleMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current
+    if (!d || d.pointerId !== e.pointerId) return
+    e.preventDefault()
+    const it = itemsRef.current.find((x) => x.id === d.id)
+    if (!it || d.width <= 0) return
+    const frac = Math.max(0, Math.min(1, (e.clientX - d.left) / d.width))
+    let t = roundMs(d.lo + frac * (d.hi - d.lo))
+    if (d.which === 'start') t = Math.min(t, roundMs(it.endSec - MIN_GAP))
+    else t = Math.max(t, roundMs(it.startSec + MIN_GAP))
+    setWhich(it, d.which, t)
+  }
+
+  const onHandleUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current
+    if (!d || d.pointerId !== e.pointerId) return
+    dragRef.current = null
+    delete frozenView.current[d.id]
+    forceTick((n) => n + 1)
+  }
+
+  const pct = (t: number, v: { lo: number; hi: number }) =>
+    Math.max(0, Math.min(100, ((t - v.lo) / (v.hi - v.lo)) * 100))
 
   return (
     <div className="time-editor card" data-testid="time-editor">
@@ -390,42 +392,16 @@ export function TimeEditor({
         {onClose && (
           <button
             type="button"
-            className="btn tiny ghost"
+            className="btn tiny secondary te2-done"
             onClick={() => {
-              stopLive()
+              stopLoop()
               onClose()
             }}
           >
-            Close
+            Done
           </button>
         )}
       </div>
-      <p className="hint">
-        Times are in seconds with milliseconds (e.g. 12.345). Nudge a time and it plays straight away. Use 🔁 Live
-        adjust to hear a short loop around the start or end while you nudge.
-      </p>
-      <div className="te-len" role="group" aria-label="Preview length">
-        <span className="te-len-label">Preview length</span>
-        {PREVIEW_LENGTHS.map((l) => (
-          <button
-            key={l}
-            type="button"
-            className={'btn te-len-btn ' + (previewLen === l ? 'primary' : 'secondary')}
-            aria-pressed={previewLen === l}
-            onClick={() => choosePreviewLen(l)}
-          >
-            {lenLabel(l)}
-          </button>
-        ))}
-      </div>
-      <p className="te-now" aria-live="off">
-        Player position: <strong>{fmtMs(now)}s</strong>
-      </p>
-      {msg && (
-        <p className="section-status" role="status">
-          {msg}
-        </p>
-      )}
       {onAdd && (
         <div className="section-toolbar">
           <button type="button" className="btn secondary" onClick={onAdd}>
@@ -434,185 +410,217 @@ export function TimeEditor({
         </div>
       )}
       {note && <p className="hint">{note}</p>}
+      {msg && (
+        <p className="section-status te2-msg" role="status">
+          {msg}
+        </p>
+      )}
       {items.length === 0 ? (
         <p className="hint">{emptyText}</p>
       ) : (
         <ul className="section-edit-list te-list">
-          {items.map((it) => (
-            <li key={it.id} className="section-edit-card te-card" data-edit-id={it.id}>
-              <div className="section-edit-top">
-                {onRename ? (
-                  <label className="section-label-field">
-                    <span className="sr-only">Name</span>
-                    <input
-                      type="text"
-                      value={it.label}
-                      onChange={(e) => onRename(it.id, e.target.value)}
-                      aria-label={`${it.label} name`}
-                    />
-                  </label>
-                ) : (
-                  <strong className="te-name">{it.label}</strong>
-                )}
-                <button
-                  type="button"
-                  className="btn tiny secondary"
-                  onClick={() => playFromStart(it)}
-                  disabled={it.disabled}
-                >
-                  ▶ Play
-                </button>
-                <button
-                  type="button"
-                  className="btn tiny secondary"
-                  onClick={() => {
-                    stopLive()
-                    setTap(null)
-                  }}
-                  aria-label={`Stop ${it.label}`}
-                >
-                  ⏸
-                </button>
-                {onDelete && (
+          {items.map((it) => {
+            const selected = selectedOf(it)
+            const looping = loopId === it.id
+            const v = viewFor(it)
+            const startPct = pct(it.startSec, v)
+            const endPct = pct(it.endSec, v)
+            const headPct = pct(now, v)
+            const showHead = now >= v.lo - 0.001 && now <= v.hi + 0.001
+            const dis = !!it.disabled
+            return (
+              <li key={it.id} className="section-edit-card te-card te2-card" data-edit-id={it.id}>
+                <div className="section-edit-top te2-top">
+                  {onRename ? (
+                    <label className="section-label-field">
+                      <span className="sr-only">Name</span>
+                      <input
+                        type="text"
+                        value={it.label}
+                        onChange={(e) => onRename(it.id, e.target.value)}
+                        aria-label={`${it.label} name`}
+                      />
+                    </label>
+                  ) : (
+                    <strong className="te-name">{it.label}</strong>
+                  )}
+                  {onDelete && (
+                    <button
+                      type="button"
+                      className="btn tiny ghost cradle-editor-delete"
+                      aria-label={`Delete ${it.label}`}
+                      onClick={() => onDelete(it.id)}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+
+                <div className="te2-times">
+                  {(['start', 'end'] as const).map((which) => {
+                    const value = which === 'start' ? it.startSec : it.endSec
+                    const locked = which === 'start' && !!it.startLocked
+                    const isSel = selected === which && !locked
+                    const isTyping = typing?.id === it.id && typing.which === which
+                    return (
+                      <div
+                        key={which}
+                        className={`te2-time te2-time-${which}` + (isSel ? ' is-selected' : '') + (locked ? ' is-locked' : '')}
+                      >
+                        <span className="te2-time-name">
+                          {which === 'start' ? 'Start' : 'End'}
+                          {locked ? ' 🔒' : ''}
+                        </span>
+                        {isTyping ? (
+                          <TimeInput
+                            value={value}
+                            ariaLabel={`${it.label} ${which} seconds`}
+                            onCommit={(n) => setWhich(it, which, n)}
+                            onDone={() => setTyping(null)}
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            className="te2-time-btn"
+                            data-time={which}
+                            disabled={dis}
+                            aria-pressed={isSel}
+                            aria-label={`${it.label} ${which} ${fmtMs(value)}${locked ? ' (locked to previous end)' : ''}`}
+                            title={locked ? 'Locked: equals previous section’s end' : 'Tap to type an exact time'}
+                            onClick={() => {
+                              if (locked) return
+                              select(it, which)
+                              setTyping({ id: it.id, which })
+                            }}
+                          >
+                            {fmtMs(value)}
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+
+                <div className="te2-track-area">
+                  <div
+                    className="te2-track"
+                    onPointerDown={(e) => {
+                      // tapping the bar selects the nearer handle
+                      if (dis) return
+                      const r = e.currentTarget.getBoundingClientRect()
+                      const frac = (e.clientX - r.left) / Math.max(1, r.width)
+                      const t = v.lo + frac * (v.hi - v.lo)
+                      const nearer: Which =
+                        !it.startLocked && Math.abs(t - it.startSec) < Math.abs(t - it.endSec) ? 'start' : 'end'
+                      select(it, nearer)
+                    }}
+                  >
+                    <div className="te2-range" style={{ left: `${startPct}%`, width: `${Math.max(0, endPct - startPct)}%` }} />
+                    {showHead && <div className="te2-playhead" style={{ left: `${headPct}%` }} aria-hidden="true" />}
+                    {(['start', 'end'] as const).map((which) => {
+                      const locked = which === 'start' && !!it.startLocked
+                      const isSel = selected === which && !locked
+                      const p = which === 'start' ? startPct : endPct
+                      return (
+                        <div
+                          key={which}
+                          role="slider"
+                          tabIndex={locked || dis ? -1 : 0}
+                          aria-label={`${it.label} ${which} handle`}
+                          aria-valuenow={which === 'start' ? it.startSec : it.endSec}
+                          aria-disabled={locked || dis}
+                          data-handle={which}
+                          className={
+                            `te2-handle te2-handle-${which}` +
+                            (isSel ? ' is-selected' : '') +
+                            (locked ? ' is-locked' : '')
+                          }
+                          style={{ left: `${p}%` }}
+                          onPointerDown={(e) => onHandleDown(e, it, which)}
+                          onPointerMove={onHandleMove}
+                          onPointerUp={onHandleUp}
+                          onPointerCancel={onHandleUp}
+                          onKeyDown={(e) => {
+                            if (locked || dis) return
+                            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                              e.preventDefault()
+                              select(it, which)
+                              const cur = which === 'start' ? it.startSec : it.endSec
+                              setWhich(it, which, roundMs(cur + (e.key === 'ArrowLeft' ? -step : step)))
+                            }
+                          }}
+                          onFocus={() => select(it, which)}
+                        >
+                          <span className="te2-grip" aria-hidden="true" />
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div className="te2-controls">
                   <button
                     type="button"
-                    className="btn tiny ghost cradle-editor-delete"
-                    aria-label={`Delete ${it.label}`}
-                    onClick={() => onDelete(it.id)}
+                    className="btn secondary te2-arrow te2-arrow-left"
+                    disabled={dis}
+                    aria-label={`${it.label} ${selected} earlier by ${stepLabel(step)}`}
+                    onClick={() => nudge(it, -1)}
                   >
-                    ✕
+                    ◀
                   </button>
-                )}
-              </div>
-
-              {(['start', 'end'] as const).map((which) => {
-                const isStart = which === 'start'
-                const locked = isStart && !!it.startLocked
-                const value = isStart ? it.startSec : it.endSec
-                const disabled = locked || !!it.disabled
-                const liveOn = isLive(it, which)
-                const tapOn = tap?.id === it.id && tap.which === which
-                return (
-                  <div key={which} className={`te-point te-point-${which}` + (liveOn ? ' is-live' : '')}>
-                    <div className="te-point-head">
-                      <span className="te-point-label">
-                        {isStart ? 'Start' : 'End'} (sec)
-                        {locked && <span className="locked-hint"> ← prev end</span>}
-                      </span>
-                      <TimeInput
-                        value={value}
-                        disabled={disabled}
-                        ariaLabel={`${it.label} ${which} seconds`}
-                        onCommit={(v) => (isStart ? setStart(it, v, 'set to') : setEnd(it, v, 'set to'))}
-                      />
-                      {!locked && (
-                        <button
-                          type="button"
-                          className="btn secondary te-mark"
-                          disabled={it.disabled}
-                          onClick={() =>
-                            isStart
-                              ? setStart(it, currentTime(), 'marked at')
-                              : setEnd(it, currentTime(), 'marked at')
-                          }
-                        >
-                          Mark {which} here
-                        </button>
-                      )}
-                    </div>
-                    {!locked && (
-                      <div className="te-nudges" role="group" aria-label={`${it.label} ${which} nudge`}>
-                        {NUDGES.map((d) => (
-                          <button
-                            key={d}
-                            type="button"
-                            className="btn secondary te-nudge"
-                            disabled={it.disabled}
-                            aria-label={`${it.label} ${which} ${nudgeLabel(d)}`}
-                            onClick={() => nudge(it, which, d)}
-                          >
-                            {nudgeLabel(d)}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <div className="te-preview">
-                      {isStart ? (
-                        <>
-                          <button
-                            type="button"
-                            className="btn primary te-preview-btn"
-                            disabled={it.disabled}
-                            onClick={() => playFromStart(it)}
-                          >
-                            ▶ Play from start
-                          </button>
-                          <button
-                            type="button"
-                            className="btn secondary te-preview-btn"
-                            disabled={it.disabled}
-                            onClick={() => playBeforeStart(it)}
-                          >
-                            ▶ Play from 0.5s before start
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            className="btn primary te-preview-btn"
-                            disabled={it.disabled}
-                            onClick={() => playUpToEnd(it)}
-                          >
-                            ▶ Play last {lenLabel(previewLen)} up to end
-                          </button>
-                          <button
-                            type="button"
-                            className="btn secondary te-preview-btn"
-                            disabled={it.disabled}
-                            onClick={() => playPastEnd(it)}
-                          >
-                            ▶ Play past end (+0.5s)
-                          </button>
-                        </>
-                      )}
-                      {!locked && (
-                        <>
-                          <button
-                            type="button"
-                            className={'btn te-preview-btn te-live-btn ' + (liveOn ? 'primary' : 'secondary')}
-                            disabled={it.disabled}
-                            aria-pressed={liveOn}
-                            onClick={() => toggleLive(it, which)}
-                          >
-                            {liveOn ? `⏹ Stop live adjust (${which})` : `🔁 Live adjust ${which}`}
-                          </button>
-                          {tapOn ? (
-                            <button
-                              type="button"
-                              className="btn primary te-preview-btn te-tap-now"
-                              onClick={() => tapMarkNow(it, which)}
-                            >
-                              ● Mark {which} NOW
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn secondary te-preview-btn te-tap-start"
-                              disabled={it.disabled}
-                              onClick={() => startTapMark(it, which)}
-                            >
-                              ▶ Play &amp; tap to mark {which}
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
+                  <div className="te2-middle">
+                    <span className={`te2-selected te2-selected-${selected}`} data-selected={selected}>
+                      {selected === 'start' ? 'Start' : 'End'}
+                    </span>
                   </div>
-                )
-              })}
-            </li>
-          ))}
+                  <button
+                    type="button"
+                    className="btn secondary te2-arrow te2-arrow-right"
+                    disabled={dis}
+                    aria-label={`${it.label} ${selected} later by ${stepLabel(step)}`}
+                    onClick={() => nudge(it, 1)}
+                  >
+                    ▶
+                  </button>
+                    <div className="te2-steps" role="group" aria-label="Nudge step">
+                    {STEPS.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        className={'te2-step' + (step === s ? ' is-on' : '')}
+                        aria-pressed={step === s}
+                        onClick={() => chooseStep(s)}
+                      >
+                        {stepLabel(s)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="te2-actions">
+                  <button
+                    type="button"
+                    className={'btn te2-loop ' + (looping ? 'primary' : 'secondary')}
+                    disabled={dis}
+                    aria-pressed={looping}
+                    aria-label={looping ? `Pause loop ${it.label}` : `Loop ${it.label}`}
+                    onClick={() => toggleLoop(it)}
+                  >
+                    {looping ? '⏸ Pause' : '▶ Loop'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn secondary te2-mark"
+                    disabled={dis}
+                    aria-label={`Mark ${selected} of ${it.label} at player position`}
+                    onClick={() => mark(it)}
+                  >
+                    ● Mark
+                  </button>
+                </div>
+              </li>
+            )
+          })}
         </ul>
       )}
     </div>

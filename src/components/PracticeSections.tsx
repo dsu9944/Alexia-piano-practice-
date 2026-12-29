@@ -15,6 +15,8 @@ import {
   unlockLoopCueAudio,
 } from '../lib/loopCue'
 import type { TakePlayerHandle } from './TakePlayer'
+import { TimeEditor, type EditableItem } from './TimeEditor'
+import { roundMs } from '../lib/timeFmt'
 import type { YouTubePlayerHandle } from './YouTubePlayer'
 
 interface Props {
@@ -30,13 +32,14 @@ function newSectionId(): string {
   return `sec-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
 }
 
+/** Millisecond precision (was 0.1 s). Name kept for the existing call sites. */
 function round1(n: number): number {
-  return Math.round(n * 10) / 10
+  return roundMs(n)
 }
 
 function formatSec(n: number): string {
-  if (!Number.isFinite(n)) return '0.0'
-  return round1(n).toFixed(1)
+  if (!Number.isFinite(n)) return '0.000'
+  return round1(n).toFixed(3)
 }
 
 /** Allow digits and at most one decimal point while typing (e.g. "", "12", "12.", "12.5"). */
@@ -71,7 +74,7 @@ interface SecondsInputProps {
   title?: string
 }
 
-const STEP_SEC = 0.1
+const STEP_SEC = 0.01
 
 /**
  * Typable seconds field with compact ▲▼ nudges (0.1s).
@@ -148,12 +151,12 @@ function SecondsInput({
           }
         }}
       />
-      <div className="seconds-stepper" role="group" aria-label="Adjust by 0.1 seconds">
+      <div className="seconds-stepper" role="group" aria-label="Adjust by 0.01 seconds">
         <button
           type="button"
           className="seconds-nudge"
-          aria-label="Increase by 0.1 seconds"
-          title="+0.1s"
+          aria-label="Increase by 0.01 seconds"
+          title="+0.01s"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => nudge(STEP_SEC)}
         >
@@ -162,8 +165,8 @@ function SecondsInput({
         <button
           type="button"
           className="seconds-nudge"
-          aria-label="Decrease by 0.1 seconds"
-          title="−0.1s"
+          aria-label="Decrease by 0.01 seconds"
+          title="−0.01s"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => nudge(-STEP_SEC)}
         >
@@ -1003,7 +1006,7 @@ export function PracticeSections({
       <p className="compare-tip continuous-tip">
         YouTube cuts are the piece template. Select a take, play it below, then Mark Alexia
         start/end from the take’s current time. Until marked, Alexia Play uses start→+20s.
-        Continuous — each section starts where the last ended. Type or use ▲▼ / ↑↓ (±0.1s).
+        Continuous — each section starts where the last ended. Times are kept to the millisecond; type them or use the nudge buttons (−1s, ±100ms, ±10ms, +1s).
         Loop on a clip: play start→end, pause 3s, repeat until Stop (one clip at a time).
       </p>
 
@@ -1143,6 +1146,38 @@ export function PracticeSections({
                       getCurrentTime={() => youtubeRef.current?.getCurrentTime() ?? 0}
                     />
                   </div>
+                  <details className="te-details">
+                    <summary>✏️ Edit YouTube times (milliseconds)</summary>
+                    <TimeEditor
+                      title={`YouTube — ${section.label}`}
+                      items={[
+                        {
+                          id: section.id,
+                          label: section.label,
+                          startSec: section.youtubeStartSec,
+                          endSec: section.youtubeEndSec,
+                          startLocked,
+                        },
+                      ]}
+                      getPlayer={() => {
+                        const p = youtubeRef.current
+                        if (!p) return null
+                        return {
+                          getCurrentTime: () => p.getCurrentTime(),
+                          getDuration: () => p.getDuration(),
+                          pause: () => p.pause(),
+                          playClip: (a, b) => p.playClip(a, b),
+                          releaseClip: () => p.releaseClip(),
+                        }
+                      }}
+                      onChange={(id, patch) =>
+                        updateSection(id, {
+                          ...(patch.startSec !== undefined ? { youtubeStartSec: patch.startSec } : {}),
+                          ...(patch.endSec !== undefined ? { youtubeEndSec: patch.endSec } : {}),
+                        })
+                      }
+                    />
+                  </details>
 
                   <div className="time-block">
                     <div className="time-block-head">
@@ -1217,6 +1252,36 @@ export function PracticeSections({
                       getCurrentTime={() => takeRef.current?.getCurrentTime() ?? 0}
                     />
                   </div>
+                  <details className="te-details">
+                    <summary>✏️ Edit Alexia times (milliseconds)</summary>
+                    <TimeEditor
+                      title={`Alexia — ${section.label}`}
+                      items={[
+                        {
+                          id: section.id,
+                          label: section.label,
+                          startSec: aStart,
+                          endSec: aEnd,
+                          startLocked,
+                          disabled: !takeId,
+                        } satisfies EditableItem,
+                      ]}
+                      getPlayer={() => {
+                        const p = takeRef.current
+                        if (!p) return null
+                        return {
+                          getCurrentTime: () => p.getCurrentTime(),
+                          pause: () => p.stopClip(),
+                          playClip: (a, b) => p.playClip(a, b),
+                        }
+                      }}
+                      onChange={(id, patch) => {
+                        if (patch.startSec !== undefined) setAlexiaStartFirst(patch.startSec)
+                        if (patch.endSec !== undefined) setAlexiaEnd(id, patch.endSec)
+                      }}
+                      note={!takeId ? 'Select or record a take to edit Alexia times.' : undefined}
+                    />
+                  </details>
                 </div>
 
                 {takeId && (

@@ -131,7 +131,7 @@ export const TakePlayer = forwardRef<TakePlayerHandle, Props>(function TakePlaye
     clipTimerRef.current = window.setInterval(() => {
       const limit = clipEndRef.current
       if (limit == null) return
-      if (audio.currentTime >= limit - 0.05) {
+      if (audio.currentTime >= limit - 0.01) {
         audio.pause()
         stopClipWatch()
         setPlaying(false)

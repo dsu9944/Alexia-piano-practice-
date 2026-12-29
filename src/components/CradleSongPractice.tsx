@@ -7,6 +7,8 @@ import {
 import { YouTubePlayer, type YouTubePlayerHandle } from './YouTubePlayer'
 import { builtInChunks } from '../data/chunkTemplates'
 import { ChunkTimeline, type TimelineChunkItem } from './ChunkTimeline'
+import { TimeEditor, type EditableItem } from './TimeEditor'
+import { fmtMs, roundMs } from '../lib/timeFmt'
 
 type HandOption = 'lh' | 'rh' | 'both'
 
@@ -18,13 +20,10 @@ const VIDEOS: Record<HandOption, { title: string; short: string; youtubeId: stri
   both: { title: 'Both Hands', short: 'Both', youtubeId: 'cbGNBYjUS7M', icon: '👐' },
 }
 
-function round1(n: number): number {
-  return Math.round(n * 10) / 10
-}
+const round1 = roundMs
 
 function formatSec(n: number): string {
-  if (!Number.isFinite(n)) return '0.0'
-  return round1(n).toFixed(1)
+  return fmtMs(n)
 }
 
 function newSectionId(): string {
@@ -74,13 +73,40 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
   const removedRef = useRef<Record<HandOption, string[]>>({ lh: [], rh: [], both: [] })
   const [status, setStatus] = useState<string | null>(null)
   const [editorOpen, setEditorOpen] = useState(false)
+  const [editId, setEditId] = useState<string | null>(null)
   const editorRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     if (editorOpen && editorRef.current) {
       editorRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
-  }, [editorOpen])
+  }, [editorOpen, editId])
+
+  // Desktop keyboard shortcuts: S = mark start, E = mark end (not while typing).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
+      const k = e.key.toLowerCase()
+      if (k !== 's' && k !== 'e') return
+      e.preventDefault()
+      const p = ytRefs[handRef.current].current
+      p?.releaseClip?.()
+      const t = roundMs(p?.getCurrentTime() ?? 0)
+      if (k === 's') {
+        setNewStartSec(String(t))
+        setStatus('Start marked at ' + formatSec(t) + 's. Keep playing, then Mark end at the end of the bar or line.')
+      } else {
+        p?.pause()
+        setNewEndSec(String(t))
+        setStatus('End marked at ' + formatSec(t) + 's. Name it (or leave blank) and tap Save chunk.')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Quick Chunk Creator fields
   const [newStartSec, setNewStartSec] = useState('')
@@ -255,18 +281,6 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
     setStatus(`Restored chunk "${s.label}".`)
   }
 
-  const markYt = (id: string, which: 'start' | 'end') => {
-    const idx = sections.findIndex((s) => s.id === id)
-    if (idx < 0) return
-    const t = round1(ytRefs[handRef.current].current?.getCurrentTime() ?? 0)
-    if (which === 'start') {
-      updateSection(id, { youtubeStartSec: t, youtubeEndSec: Math.max(sections[idx].youtubeEndSec, t + 0.5) })
-    } else {
-      updateSection(id, { youtubeEndSec: Math.max(t, sections[idx].youtubeStartSec + 0.5) })
-    }
-    setStatus('Marked ' + which + ' at ' + formatSec(t) + 's (' + VIDEOS[handRef.current].title + ' video).')
-  }
-
   const activeVideo = VIDEOS[hand]
 
   const timelineItems: TimelineChunkItem[] = sections.map((s) => {
@@ -344,7 +358,10 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
             type="button"
             className="btn tiny ghost"
             aria-expanded={editorOpen}
-            onClick={() => setEditorOpen((v) => !v)}
+            onClick={() => {
+              setEditId(null)
+              setEditorOpen((v) => !v)
+            }}
           >
             {editorOpen ? 'Hide section editor' : '⚙️ Edit sections'}
           </button>
@@ -360,14 +377,14 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
                 <input
                   id="chunk-start"
                   type="number"
-                  step="0.1"
+                  step="0.001"
                   min="0"
                   value={newStartSec}
                   onChange={(e) => setNewStartSec(e.target.value)}
                 />
                 <button
                   type="button"
-                  className="btn secondary tiny"
+                  className="btn secondary big-mark big-mark-start"
                   onClick={() => {
                     ytRefs[handRef.current].current?.releaseClip?.()
                     const t = round1(ytRefs[handRef.current].current?.getCurrentTime() ?? 0)
@@ -375,7 +392,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
                     setStatus('Start marked at ' + formatSec(t) + 's. Keep playing, pause at the end of the bar or line, then Mark end.')
                   }}
                 >
-                  Mark start
+                  ● Mark start
                 </button>
               </div>
             </div>
@@ -386,14 +403,14 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
                 <input
                   id="chunk-end"
                   type="number"
-                  step="0.1"
+                  step="0.001"
                   min="0"
                   value={newEndSec}
                   onChange={(e) => setNewEndSec(e.target.value)}
                 />
                 <button
                   type="button"
-                  className="btn secondary tiny"
+                  className="btn secondary big-mark big-mark-end"
                   onClick={() => {
                     ytRefs[handRef.current].current?.releaseClip?.()
                     const t = round1(ytRefs[handRef.current].current?.getCurrentTime() ?? 0)
@@ -402,7 +419,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
                     setStatus('End marked at ' + formatSec(t) + 's. Name it (or leave blank) and tap Save chunk.')
                   }}
                 >
-                  Mark end
+                  ■ Mark end
                 </button>
               </div>
             </div>
@@ -448,6 +465,10 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
               }}
               onDeleteChunk={(s) => deleteSection(s.id)}
               onUndoDelete={handleUndoDelete}
+              onEditChunk={(s) => {
+                setEditId(s.id)
+                setEditorOpen(true)
+              }}
               getPlayer={() => ytRefs[handRef.current].current}
               videoKey={hand}
               mode="single"
@@ -469,82 +490,45 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
 
       {/* Section Editor */}
       {editorOpen && (
-        <div ref={editorRef} className="cradle-editor card">
-          <h3>Edit sections for {activeVideo.title}</h3>
-          <p className="hint">
-            Saved sections are specific to the {activeVideo.title} video template.
-          </p>
-          <div className="section-toolbar">
-            <button type="button" className="btn primary" onClick={addSection}>
-              + Add section
+        <div ref={editorRef} className="cradle-editor">
+          <TimeEditor
+            title={'Edit sections for ' + activeVideo.title}
+            items={(editId ? sections.filter((x) => x.id === editId) : sections).map((x): EditableItem => {
+              const w = windowFor(x, hand)
+              return { id: x.id, label: x.label, startSec: w.startSec, endSec: w.endSec }
+            })}
+            getPlayer={() => ytRefs[handRef.current].current}
+            onChange={(id, patch) => {
+              const cur = sectionsRef.current.find((x) => x.id === id)
+              if (!cur) return
+              const h = handRef.current
+              const w = windowFor(cur, h)
+              const startSec = patch.startSec !== undefined ? roundMs(patch.startSec) : w.startSec
+              const endSec = patch.endSec !== undefined ? roundMs(patch.endSec) : w.endSec
+              const upd: Partial<PracticeSection> = { youtubeStartSec: startSec, youtubeEndSec: endSec }
+              if (cur.handTimings?.[h]) {
+                upd.handTimings = { ...cur.handTimings, [h]: { startSec, endSec } }
+              }
+              updateSection(id, upd)
+            }}
+            onRename={(id, label) => updateSection(id, { label })}
+            onDelete={(id) => deleteSection(id)}
+            onAdd={addSection}
+            onClose={() => {
+              setEditorOpen(false)
+              setEditId(null)
+            }}
+            note={
+              seededFrom
+                ? 'Using starting template for Cradle Song.'
+                : 'Saved sections are specific to the ' + activeVideo.title + ' video template.'
+            }
+            emptyText={'No sections yet for ' + activeVideo.title + '.'}
+          />
+          {editId && sections.length > 1 && (
+            <button type="button" className="btn secondary te-show-all" onClick={() => setEditId(null)}>
+              Show all {sections.length} sections
             </button>
-            {seededFrom && (
-              <span className="hint inline-hint">Using starting template for Cradle Song.</span>
-            )}
-          </div>
-          {sections.length === 0 ? (
-            <p className="hint">No sections yet.</p>
-          ) : (
-            <ul className="section-edit-list">
-              {sections.map((s) => (
-                <li key={s.id} className="section-edit-card">
-                  <div className="section-edit-top">
-                    <label className="section-label-field">
-                      <span className="sr-only">Name</span>
-                      <input
-                        type="text"
-                        value={s.label}
-                        onChange={(e) => updateSection(s.id, { label: e.target.value })}
-                        aria-label="Section name"
-                      />
-                    </label>
-                    <button type="button" className="btn tiny secondary" onClick={() => replayChunk(s)}>
-                      ▶ Play
-                    </button>
-                    <button
-                      type="button"
-                      className="btn tiny ghost cradle-editor-delete"
-                      aria-label={'Delete ' + s.label}
-                      onClick={() => deleteSection(s.id)}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <div className="time-inputs">
-                    <label>
-                      Start (sec)
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        step="0.1"
-                        min="0"
-                        value={s.youtubeStartSec}
-                        aria-label={s.label + ' start seconds'}
-                        onChange={(e) => updateSection(s.id, { youtubeStartSec: round1(Math.max(0, Number(e.target.value) || 0)) })}
-                      />
-                      <button type="button" className="btn micro secondary cradle-editor-mark" onClick={() => markYt(s.id, 'start')}>
-                        Mark start
-                      </button>
-                    </label>
-                    <label>
-                      End (sec)
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        step="0.1"
-                        min="0"
-                        value={s.youtubeEndSec}
-                        aria-label={s.label + ' end seconds'}
-                        onChange={(e) => updateSection(s.id, { youtubeEndSec: round1(Math.max(0, Number(e.target.value) || 0)) })}
-                      />
-                      <button type="button" className="btn micro secondary cradle-editor-mark" onClick={() => markYt(s.id, 'end')}>
-                        Mark end
-                      </button>
-                    </label>
-                  </div>
-                </li>
-              ))}
-            </ul>
           )}
         </div>
       )}

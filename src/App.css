@@ -2032,3 +2032,197 @@ input.input-readonly {
     padding-right: 0.6rem;
   }
 }
+
+/* —— Section editor with millisecond timestamps (30 Dec 2026) —— */
+.chunks-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.edit-sections-btn {
+  min-height: 44px;
+}
+.big-mark {
+  min-height: 48px;
+  min-width: 7.5rem;
+  font-size: 1rem;
+  font-weight: 700;
+  padding: 0.6rem 0.9rem;
+  white-space: nowrap;
+}
+.big-mark-start {
+  border-color: #2a9d8f;
+}
+.big-mark-end {
+  border-color: #e76f51;
+}
+.mark-hint {
+  margin: 0.5rem 0 0;
+}
+.timeline-label-edit {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.3rem 0.45rem;
+}
+.time-editor {
+  margin-top: 0.75rem;
+}
+.te-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.te-head h3 {
+  margin: 0;
+}
+.te-now {
+  margin: 0.25rem 0;
+  font-variant-numeric: tabular-nums;
+}
+.te-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.te-name {
+  flex: 1;
+}
+.te-point {
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 12px;
+  padding: 0.55rem 0.6rem;
+  background: rgba(255, 255, 255, 0.6);
+}
+.te-point-start {
+  border-left: 4px solid #2a9d8f;
+}
+.te-point-end {
+  border-left: 4px solid #e76f51;
+}
+.te-point-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.te-point-label {
+  font-weight: 600;
+  min-width: 5.5rem;
+}
+.te-input {
+  width: 6.6rem;
+  min-height: 44px;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #bbb;
+  border-radius: 8px;
+}
+.te-mark {
+  min-height: 44px;
+  margin-left: auto;
+}
+.te-nudges {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.3rem;
+  margin-top: 0.5rem;
+}
+.te-nudge {
+  min-height: 44px;
+  min-width: 0;
+  padding: 0.3rem 0.1rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.te-preview {
+  margin-top: 0.5rem;
+}
+.te-preview-btn {
+  width: 100%;
+  min-height: 46px;
+}
+.te-show-all {
+  margin-top: 0.5rem;
+  min-height: 44px;
+}
+.te-details {
+  margin-top: 0.5rem;
+}
+.te-details > summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+}
+.te-details .time-editor {
+  padding: 0.6rem;
+}
+@media (max-width: 380px) {
+  .te-nudges {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* —— Preview length, live adjust, tap-to-mark —— */
+.te-len {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin: 0.4rem 0;
+}
+.te-len-label {
+  font-weight: 600;
+  margin-right: 0.2rem;
+}
+.te-len-btn {
+  min-height: 44px;
+  min-width: 60px;
+}
+.te-nudges {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.te-nudge {
+  font-size: 0.95rem;
+  min-height: 46px;
+}
+.te-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+.te-preview-btn {
+  min-height: 48px;
+  white-space: normal;
+  line-height: 1.15;
+  padding: 0.45rem 0.4rem;
+}
+.te-live-btn[aria-pressed="true"] {
+  outline: 3px solid #f4a261;
+}
+.te-point.is-live {
+  box-shadow: 0 0 0 2px #f4a261 inset;
+}
+.te-tap-now {
+  font-size: 1.1rem;
+  font-weight: 800;
+  min-height: 60px;
+  grid-column: 1 / -1;
+}
+@media (max-width: 380px) {
+  .te-nudges {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .te-preview {
+    grid-template-columns: 1fr;
+  }
+}
+
+.te-len { flex-wrap: nowrap; }
+.te-len-btn { min-width: 52px; padding-left: 0.6rem; padding-right: 0.6rem; }

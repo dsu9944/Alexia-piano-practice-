@@ -30,11 +30,32 @@ interface TakeRecord {
   referenceFileName?: string
 }
 
+let dbPromise: Promise<IDBDatabase> | null = null
+
+/** One shared IndexedDB connection, reused by every read and write. */
 function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise
+  const p = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION)
-    req.onerror = () => reject(req.error)
-    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => {
+      if (dbPromise === p) dbPromise = null
+      reject(req.error)
+    }
+    req.onblocked = () => {
+      if (dbPromise === p) dbPromise = null
+    }
+    req.onsuccess = () => {
+      const db = req.result
+      // If another tab upgrades or deletes the DB, drop the cached connection.
+      db.onversionchange = () => {
+        db.close()
+        if (dbPromise === p) dbPromise = null
+      }
+      db.onclose = () => {
+        if (dbPromise === p) dbPromise = null
+      }
+      resolve(db)
+    }
     req.onupgradeneeded = () => {
       const db = req.result
       if (!db.objectStoreNames.contains(TAKES_STORE)) {
@@ -57,6 +78,8 @@ function openDb(): Promise<IDBDatabase> {
       }
     }
   })
+  dbPromise = p
+  return p
 }
 
 async function recordToTake(r: TakeRecord): Promise<Take | null> {

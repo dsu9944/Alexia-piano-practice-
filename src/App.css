@@ -2356,3 +2356,177 @@ input.input-readonly {
   }
 }
 .te2-actions > .btn { min-width: 0; }
+
+/* —— Editor v3: Gemini review fixes (31 Dec 2026) —— */
+/* iPhone Safari zooms the page when a focused field is under 16px. */
+input,
+textarea,
+select,
+input[type="file"],
+.section-label-field input,
+.time-inputs input,
+.quick-chunk-field input,
+.quick-chunk-input-wrap input {
+  font-size: 16px;
+}
+
+/* Keep the video (or Alexia's take player) pinned at the top while a section editor is open. */
+html.editing-sections .youtube-reference,
+html.editing-sections .cradle-video-stack,
+html.editing-sections .older-tools .take-player {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: #fffcf7;
+  box-shadow: 0 6px 14px rgba(40, 50, 60, 0.12);
+}
+html.editing-sections .cradle-video-stack {
+  padding: 0.25rem 0;
+  border-radius: 12px;
+}
+html.editing-sections .older-tools .take-player {
+  margin-bottom: 0.5rem;
+}
+
+.te2-time-name {
+  border: none;
+  background: transparent;
+  padding: 0.2rem 0.1rem;
+  min-height: 44px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.te2-time-btn {
+  min-height: 44px;
+}
+.te-input.te2-type {
+  min-height: 44px;
+}
+.te2-step {
+  min-height: 44px;
+}
+.te2-arrow {
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+button.te2-selected {
+  border: 1px solid #e0d8ca;
+  background: #fff;
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+  min-height: 32px;
+  cursor: pointer;
+  font-family: inherit;
+}
+button.te2-selected:disabled {
+  cursor: default;
+}
+.te2-loopwin {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0.55;
+}
+.te2-loopwin-start { background: #2a9d8f; }
+.te2-loopwin-end { background: #e76f51; }
+.te2-loopwin.is-looping {
+  opacity: 0.95;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7);
+}
+.te2-undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0.3rem 0 0.5rem;
+  padding: 0.25rem 0.35rem 0.25rem 0.7rem;
+  border-radius: 10px;
+  background: #f3eee4;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  color: #4a5564;
+}
+.te2-undo-btn {
+  min-height: 44px;
+  min-width: 84px;
+}
+.timeline-label-edit {
+  border-radius: 8px;
+}
+.timeline-label-pause {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 8px;
+  padding: 0.3rem 0.45rem;
+}
+.timeline-label-del {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 8px;
+  padding: 0.3rem 0.45rem;
+  color: #b4453a;
+  border: 1px solid #ecc9c3;
+}
+.timeline-label-del.is-confirm {
+  background: #c0392b;
+  border-color: #c0392b;
+  color: #fff;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.time-readout {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.92rem;
+  color: #4a5564;
+}
+
+@media (max-width: 520px) {
+  /* Compact pinned video so the editor fits underneath on an iPhone. */
+  html.editing-sections .youtube-reference,
+  html.editing-sections .cradle-video-stack {
+    padding: 0.3rem 0.4rem 0.35rem;
+  }
+  html.editing-sections .video-frame {
+    width: min(100%, 46vh * 16 / 9, 300px);
+    margin: 0 auto;
+  }
+  html.editing-sections .youtube-wrap .yt-controls {
+    margin-top: 0.3rem;
+  }
+  html.editing-sections .yt-status,
+  html.editing-sections .cradle-video-label {
+    display: none;
+  }
+  /* Wider timeline: flatten the nested card padding. */
+  .app {
+    padding-left: 0.6rem;
+    padding-right: 0.6rem;
+  }
+  .hand-chunks.card,
+  .cradle-practice.card,
+  .cradle-merged-card.card,
+  .practice-sections.card {
+    padding-left: 0.55rem;
+    padding-right: 0.55rem;
+  }
+  .time-editor.card,
+  .te-details .time-editor {
+    padding-left: 0.4rem;
+    padding-right: 0.4rem;
+  }
+  .te2-card {
+    padding-left: 0.35rem;
+    padding-right: 0.35rem;
+  }
+  .te2-track-area {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .timeline-label {
+    gap: 0.25rem;
+  }
+}

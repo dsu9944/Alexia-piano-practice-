@@ -23,6 +23,14 @@ export interface TakePlayerHandle {
   seekTo: (sec: number) => void
   playClip: (startSec: number, endSec: number) => Promise<void>
   stopClip: () => void
+  getDuration?: () => number
+  /** Forget the clip limit so Play / scrubbing play freely again. */
+  releaseClip?: () => void
+  /** True while a seek is still in progress. */
+  isSeeking?: () => boolean
+  /** While true the editor loop owns the clip end; the player won't pause there itself. */
+  setExternalEndControl?: (on: boolean) => void
+  pause?: () => void
 }
 
 function formatDur(ms: number): string {
@@ -50,6 +58,8 @@ export const TakePlayer = forwardRef<TakePlayerHandle, Props>(function TakePlaye
   const [playing, setPlaying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [retryIndex, setRetryIndex] = useState(0)
+  const seekingRef = useRef(false)
+  const externalEndRef = useRef(false)
 
   const stopClipWatch = () => {
     clipEndRef.current = null
@@ -71,6 +81,7 @@ export const TakePlayer = forwardRef<TakePlayerHandle, Props>(function TakePlaye
   /** Pause clip playback without rewinding the whole take (section Stop). */
   const stopClip = () => {
     const audio = audioRef.current
+    externalEndRef.current = false
     stopClipWatch()
     if (!audio) return
     audio.pause()
@@ -91,6 +102,29 @@ export const TakePlayer = forwardRef<TakePlayerHandle, Props>(function TakePlaye
 
   const getCurrentTime = () => audioRef.current?.currentTime ?? 0
 
+  const getDuration = () => {
+    const d = audioRef.current?.duration ?? 0
+    return Number.isFinite(d) ? d : 0
+  }
+
+  const releaseClip = () => {
+    externalEndRef.current = false
+    stopClipWatch()
+  }
+
+  const isSeeking = () => seekingRef.current || !!audioRef.current?.seeking
+
+  const setExternalEndControl = (on: boolean) => {
+    externalEndRef.current = on
+  }
+
+  const pauseOnly = () => {
+    externalEndRef.current = false
+    stopClipWatch()
+    audioRef.current?.pause()
+    setPlaying(false)
+  }
+
   const seekTo = (sec: number) => {
     const audio = audioRef.current
     if (!audio) return
@@ -105,11 +139,13 @@ export const TakePlayer = forwardRef<TakePlayerHandle, Props>(function TakePlaye
     if (Math.abs((audio.currentTime || 0) - target) < 0.05) {
       return Promise.resolve()
     }
+    seekingRef.current = true
     return new Promise((resolve) => {
       let settled = false
       const finish = () => {
         if (settled) return
         settled = true
+        seekingRef.current = false
         audio.removeEventListener('seeked', finish)
         window.clearTimeout(timeout)
         resolve()
@@ -131,6 +167,7 @@ export const TakePlayer = forwardRef<TakePlayerHandle, Props>(function TakePlaye
     clipTimerRef.current = window.setInterval(() => {
       const limit = clipEndRef.current
       if (limit == null) return
+      if (externalEndRef.current || seekingRef.current || audio.seeking) return
       if (audio.currentTime >= limit - 0.01) {
         audio.pause()
         stopClipWatch()
@@ -166,6 +203,11 @@ export const TakePlayer = forwardRef<TakePlayerHandle, Props>(function TakePlaye
       seekTo,
       playClip,
       stopClip,
+      getDuration,
+      releaseClip,
+      isSeeking,
+      setExternalEndControl,
+      pause: pauseOnly,
     }),
     [url, error],
   )
@@ -217,7 +259,7 @@ export const TakePlayer = forwardRef<TakePlayerHandle, Props>(function TakePlaye
     }
     const onTimeUpdate = () => {
       const limit = clipEndRef.current
-      if (limit != null && audio.currentTime >= limit - 0.05) {
+      if (limit != null && !externalEndRef.current && !seekingRef.current && audio.currentTime >= limit - 0.05) {
         audio.pause()
         stopClipWatch()
         setPlaying(false)

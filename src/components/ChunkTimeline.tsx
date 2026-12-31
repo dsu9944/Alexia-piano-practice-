@@ -56,6 +56,8 @@ export function ChunkTimeline({
 
   const [openRowId, setOpenRowId] = useState<string | null>(null)
   const [swipingState, setSwipingState] = useState<{ id: string; offset: number; dragging: boolean } | null>(null)
+  const [confirmId, setConfirmId] = useState<string | null>(null)
+  const confirmTimer = useRef<number | null>(null)
   const [undoState, setUndoState] = useState<{ section: PracticeSection; index: number } | null>(null)
 
   const undoTimerRef = useRef<number | null>(null)
@@ -105,7 +107,20 @@ export function ChunkTimeline({
   const rangeStart = activeRange ? pct(activeRange.startSec) : 0
   const rangeEnd = activeRange ? pct(activeRange.endSec) : 0
 
+  /** Visible delete button: first tap asks, second tap (within 4s) deletes. */
+  const handleDeleteTap = (section: PracticeSection) => {
+    if (confirmTimer.current) window.clearTimeout(confirmTimer.current)
+    if (confirmId !== section.id) {
+      setConfirmId(section.id)
+      confirmTimer.current = window.setTimeout(() => setConfirmId(null), 4000)
+      return
+    }
+    setConfirmId(null)
+    handleDelete(section)
+  }
+
   const handleDelete = (section: PracticeSection) => {
+    setConfirmId(null)
     setOpenRowId((prev) => (prev === section.id ? null : prev))
     setSwipingState(null)
     const originalIndex = chunks.findIndex((c) => c.section.id === section.id)
@@ -347,7 +362,7 @@ export function ChunkTimeline({
                 {onDeleteChunk && (
                   <button
                     type="button"
-                    className="btn tiny ghost timeline-label-delete timeline-label-pause cradle-editor-delete"
+                    className="btn tiny ghost timeline-label-pause"
                     onClick={(e) => {
                       if (wasSwipedRef.current) return
                       e.stopPropagation()
@@ -361,6 +376,25 @@ export function ChunkTimeline({
                     title="Pause"
                   >
                     ⏸
+                  </button>
+                )}
+                {onDeleteChunk && (
+                  <button
+                    type="button"
+                    className={'btn tiny ghost timeline-label-del' + (confirmId === item.section.id ? ' is-confirm' : '')}
+                    onClick={(e) => {
+                      if (wasSwipedRef.current) return
+                      e.stopPropagation()
+                      handleDeleteTap(item.section)
+                    }}
+                    aria-label={
+                      confirmId === item.section.id
+                        ? `Confirm delete ${item.section.label}`
+                        : `Delete ${item.section.label}`
+                    }
+                    title="Delete"
+                  >
+                    {confirmId === item.section.id ? 'Delete?' : '🗑'}
                   </button>
                 )}
               </div>

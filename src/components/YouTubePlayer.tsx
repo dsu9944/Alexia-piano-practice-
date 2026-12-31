@@ -24,6 +24,13 @@ export interface YouTubePlayerHandle {
   stopClip: () => void
   /** Forget the active chunk so Play / the video's own controls play freely again. */
   releaseClip: () => void
+  /** True while a seek is still in progress (position not yet near the seek target). */
+  isSeeking?: () => boolean
+  /**
+   * While true, the player does not pause at the clip end itself; the caller (the section
+   * editor loop) owns the end boundary. Cleared by pause / stopClip / releaseClip.
+   */
+  setExternalEndControl?: (on: boolean) => void
 }
 
 declare global {
@@ -121,6 +128,8 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
     const [error, setError] = useState<string | null>(null)
     const [embedErrorCode, setEmbedErrorCode] = useState<number | null>(null)
     const lastClipStartRef = useRef<number | null>(null)
+    const externalEndRef = useRef(false)
+    const loadedVideoIdRef = useRef<string | null>(null)
     const [fallbackStart, setFallbackStart] = useState<number | null>(null)
 
     youtubeIdRef.current = youtubeId
@@ -167,6 +176,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
 
     const stopClip = () => {
       activeClipRef.current = null
+      externalEndRef.current = false
       clearClipWatchTimer()
       try {
         playerRef.current?.pauseVideo()
@@ -177,10 +187,24 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
 
     const releaseClip = () => {
       activeClipRef.current = null
+      externalEndRef.current = false
       clearClipWatchTimer()
     }
 
+    /** Position still far from the last seek target, and the seek was recent. */
+    const isSeeking = () => {
+      const target = lastSeekTargetRef.current
+      if (target === null) return false
+      if (Date.now() - lastSeekTimeMsRef.current > 2000) return false
+      return Math.abs(getCurrentTime() - target) > 0.35
+    }
+
+    const setExternalEndControl = (on: boolean) => {
+      externalEndRef.current = on
+    }
+
     const pause = () => {
+      externalEndRef.current = false
       clearClipWatchTimer()
       try {
         playerRef.current?.pauseVideo()
@@ -218,6 +242,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
           }
           lastSeekTargetRef.current = null
 
+          if (externalEndRef.current) return
           if (t >= clip.endSec - 0.01) {
             player.pauseVideo()
             clearClipWatchTimer()
@@ -268,6 +293,8 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
         playClip,
         stopClip,
         releaseClip,
+        isSeeking,
+        setExternalEndControl,
       }),
       // eslint-disable-next-line react-hooks/exhaustive-deps
       [ready],
@@ -349,9 +376,11 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
           },
           onReady: (e) => {
             const wanted = youtubeIdRef.current
+            loadedVideoIdRef.current = videoId
             if (wanted && wanted !== videoId) {
               try {
                 e.target.cueVideoById(wanted)
+                loadedVideoIdRef.current = wanted
               } catch {
                 // ignore
               }
@@ -420,6 +449,9 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
     useEffect(() => {
       const player = playerRef.current
       if (!player || !ready) return
+      // The player was just created with this very video: don't cue it again.
+      if (loadedVideoIdRef.current === youtubeId) return
+      loadedVideoIdRef.current = youtubeId
       activeClipRef.current = null
       clearClipWatchTimer()
       setPlaying(false)

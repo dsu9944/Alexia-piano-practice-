@@ -266,6 +266,10 @@ export default function App() {
               </summary>
             <Recorder onSave={handleSaveTake} />
 
+            {/* Alexia's take player sits above the practice sections so it can stay pinned
+                on screen while her section times are edited. */}
+            <TakePlayer ref={takePlayerRef} take={selectedTake} />
+
             <PracticeSections
               pieceId={piece.id}
               takeId={selectedTake?.id ?? null}
@@ -310,7 +314,6 @@ export default function App() {
               onUpdateNotes={handleTakeNotes}
               refreshKey={gamifyTick}
             />
-            <TakePlayer ref={takePlayerRef} take={selectedTake} />
             </details>
           </>
         )}

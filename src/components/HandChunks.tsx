@@ -11,6 +11,7 @@ import type { YouTubePlayerHandle } from './YouTubePlayer'
 import { ChunkTimeline, type TimelineChunkItem } from './ChunkTimeline'
 import { TimeEditor, type EditableItem } from './TimeEditor'
 import { fmtMs, roundMs } from '../lib/timeFmt'
+import { scrollEditorBelowVideo } from '../lib/editorScroll'
 
 interface Props {
   pieceId: string
@@ -41,7 +42,6 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const [name, setName] = useState('')
-  const [startMarked, setStartMarked] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const loadGen = useRef(0)
@@ -54,9 +54,7 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
   removedRef.current = removed
 
   useEffect(() => {
-    if (editorOpen && editorRef.current) {
-      editorRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
+    if (editorOpen && editorRef.current) scrollEditorBelowVideo(editorRef.current, '.youtube-reference')
   }, [editorOpen, editId])
 
   const openEditor = (id: string | null) => {
@@ -109,7 +107,6 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
     setSelectedId(null)
     setStart('')
     setEnd('')
-    setStartMarked(false)
     void (async () => {
       try {
         const saved = await getPiecePracticeSections(storeKey)
@@ -144,6 +141,7 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
   }, [pieceId, templateKey, storeKey])
 
   const persist = async (next: PracticeSection[], nextRemoved: string[]) => {
+    chunksRef.current = next
     setChunks(next)
     setRemoved(nextRemoved)
     setSource(null)
@@ -166,7 +164,6 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
     youtubeRef.current?.releaseClip?.()
     const t = now()
     setStart(String(t))
-    setStartMarked(true)
     setStatus(`Start marked at ${fmt(t)}s. Play on, stop at the end of the bar or line, then Mark end.`)
   }
   const markEnd = () => {
@@ -190,12 +187,14 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
     }
     const label = name.trim() || `Line ${chunks.length + 1}`
     const c: PracticeSection = { id: newId(), label, youtubeStartSec: a, youtubeEndSec: b }
-    void persist([...chunks, c], removed)
+    void persist([...chunksRef.current, c], removed)
     setSelectedId(c.id)
+    // Open the new chunk straight in the editor so it can be fine-tuned by ear.
+    setEditId(c.id)
+    setEditorOpen(true)
     setName('')
     setStart('')
     setEnd('')
-    setStartMarked(false)
     setStatus(`Saved “${label}” (${fmt(a)}s → ${fmt(b)}s) for ${handLabel}.`)
   }
 
@@ -206,6 +205,10 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
   }
 
   const remove = (c: PracticeSection) => {
+    if (editId === c.id) {
+      setEditorOpen(false)
+      setEditId(null)
+    }
     const builtIn = builtInChunks(templateKey) ?? []
     const nextRemoved = builtIn.some((b) => b.id === c.id) ? [...new Set([...removed, c.id])] : removed
     void persist(
@@ -282,7 +285,7 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
               onChange={(e) => setName(e.target.value)} />
           </div>
           <button type="button" className="btn primary save-chunk-btn" onClick={saveChunk}
-            disabled={!startMarked && start === ''}>
+            disabled={start.trim() === '' || end.trim() === ''}>
             💾 Save chunk
           </button>
         </div>
@@ -330,6 +333,10 @@ export function HandChunks({ pieceId, templateKey, handLabel, youtubeRef }: Prop
             getPlayer={() => youtubeRef.current}
             onChange={updateChunk}
             onRename={renameChunk}
+            onDelete={(id) => {
+              const c = chunksRef.current.find((x) => x.id === id)
+              if (c) remove(c)
+            }}
             onClose={() => {
               setEditorOpen(false)
               setEditId(null)

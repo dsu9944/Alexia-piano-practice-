@@ -62,7 +62,7 @@ export async function buildTemplateFile(): Promise<string> {
     .map(([k, v]) => {
       const lines = v.map(
         (s) =>
-          `    { id: ${JSON.stringify(s.id)}, label: ${JSON.stringify(s.label)}, youtubeStartSec: ${s.youtubeStartSec}, youtubeEndSec: ${s.youtubeEndSec} },`,
+          `    { id: ${JSON.stringify(s.id)}, label: ${JSON.stringify(s.label)}, youtubeStartSec: ${s.youtubeStartSec}, youtubeEndSec: ${s.youtubeEndSec}${s.handTimings ? ', handTimings: ' + JSON.stringify(s.handTimings) : ''} },`,
       )
       return `  ${JSON.stringify(k)}: [\n${lines.join('\n')}\n  ],`
     })

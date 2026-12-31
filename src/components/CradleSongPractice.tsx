@@ -9,6 +9,7 @@ import { builtInChunks } from '../data/chunkTemplates'
 import { ChunkTimeline, type TimelineChunkItem } from './ChunkTimeline'
 import { TimeEditor, type EditableItem } from './TimeEditor'
 import { fmtMs, roundMs } from '../lib/timeFmt'
+import { scrollEditorBelowVideo } from '../lib/editorScroll'
 
 type HandOption = 'lh' | 'rh' | 'both'
 
@@ -61,8 +62,15 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
 
   useEffect(() => {
     if (selectedHand && selectedHand !== hand) {
+      // Switching hands: stop the previous hand's video (it stays mounted but hidden)
+      // and close the editor so it doesn't keep looping the old hand.
+      stopRun()
+      pauseAll()
+      setEditorOpen(false)
+      setEditId(null)
       setHand(selectedHand)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedHand])
 
   const [sections, setSections] = useState<PracticeSection[]>([])
@@ -75,11 +83,11 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
   const [editorOpen, setEditorOpen] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
   const editorRef = useRef<HTMLDivElement | null>(null)
+  const editIdRef = useRef(editId)
+  editIdRef.current = editId
 
   useEffect(() => {
-    if (editorOpen && editorRef.current) {
-      editorRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
+    if (editorOpen && editorRef.current) scrollEditorBelowVideo(editorRef.current, '.cradle-video-stack')
   }, [editorOpen, editId])
 
   // Desktop keyboard shortcuts: S = mark start, E = mark end (not while typing).
@@ -163,6 +171,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
   )
 
   const applySections = (next: PracticeSection[]) => {
+    sectionsRef.current = next
     setSections(next)
     void persistSectionsForHand(next, hand, true)
   }
@@ -229,6 +238,8 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
     setNewStartSec('')
     setNewEndSec('')
     setSelectedIdx(nextSections.length - 1)
+    setEditId(newSec.id)
+    setEditorOpen(true)
     setStatus(`Saved chunk "${label}" (${formatSec(start)}s → ${formatSec(end)}s) for ${VIDEOS[hand].title}.`)
   }
 
@@ -253,12 +264,16 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
   }
 
   const updateSection = (id: string, patch: Partial<PracticeSection>) => {
-    const next = sections.map((s) => (s.id === id ? { ...s, ...patch } : s))
+    const next = sectionsRef.current.map((s) => (s.id === id ? { ...s, ...patch } : s))
     applySections(next)
   }
 
   const deleteSection = (id: string) => {
     stopRun()
+    if (editIdRef.current === id) {
+      setEditorOpen(false)
+      setEditId(null)
+    }
     const builtIn = builtInChunks(`cradle-song::${handRef.current}`) ?? []
     if (builtIn.some((b) => b.id === id)) {
       const h = handRef.current
@@ -377,6 +392,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
                 <input
                   id="chunk-start"
                   type="number"
+                  inputMode="decimal"
                   step="0.001"
                   min="0"
                   value={newStartSec}
@@ -403,6 +419,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
                 <input
                   id="chunk-end"
                   type="number"
+                  inputMode="decimal"
                   step="0.001"
                   min="0"
                   value={newEndSec}
@@ -439,6 +456,7 @@ export function CradleSongPractice({ selectedHand = 'both', onHandChange, hideHa
               type="button"
               className="btn primary save-chunk-btn"
               onClick={handleSaveNewChunk}
+              disabled={newStartSec.trim() === '' || newEndSec.trim() === ''}
             >
               Save chunk
             </button>

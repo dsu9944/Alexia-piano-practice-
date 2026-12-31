@@ -42,140 +42,6 @@ function formatSec(n: number): string {
   return round1(n).toFixed(3)
 }
 
-/** Allow digits and at most one decimal point while typing (e.g. "", "12", "12.", "12.5"). */
-function sanitizeSecondsDraft(raw: string): string {
-  let out = ''
-  let sawDot = false
-  for (const ch of raw) {
-    if (ch >= '0' && ch <= '9') {
-      out += ch
-    } else if (ch === '.' && !sawDot) {
-      out += ch
-      sawDot = true
-    }
-  }
-  return out
-}
-
-function parseSecondsDraft(draft: string, fallback: number): number {
-  const trimmed = draft.trim()
-  if (trimmed === '' || trimmed === '.') return fallback
-  const n = Number(trimmed)
-  if (!Number.isFinite(n) || n < 0) return fallback
-  return round1(n)
-}
-
-interface SecondsInputProps {
-  value: number
-  onCommit: (seconds: number) => void
-  readOnly?: boolean
-  disabled?: boolean
-  className?: string
-  title?: string
-}
-
-const STEP_SEC = 0.01
-
-/**
- * Typable seconds field with compact ▲▼ nudges (0.1s).
- * Locked/auto-chained starts stay readOnly (no steppers).
- */
-function SecondsInput({
-  value,
-  onCommit,
-  readOnly = false,
-  disabled = false,
-  className,
-  title,
-}: SecondsInputProps) {
-  const [draft, setDraft] = useState(() => formatSec(value))
-  const [focused, setFocused] = useState(false)
-
-  useEffect(() => {
-    if (!focused) setDraft(formatSec(value))
-  }, [value, focused])
-
-  if (readOnly || disabled) {
-    return (
-      <input
-        type="text"
-        inputMode="decimal"
-        value={formatSec(value)}
-        readOnly={readOnly}
-        disabled={disabled}
-        className={className}
-        title={title}
-      />
-    )
-  }
-
-  const nudge = (delta: number) => {
-    const base = focused ? parseSecondsDraft(draft, value) : round1(value)
-    const next = round1(Math.max(0, base + delta))
-    setDraft(formatSec(next))
-    if (next !== round1(value)) onCommit(next)
-  }
-
-  return (
-    <div className="seconds-input-row">
-      <input
-        type="text"
-        inputMode="decimal"
-        autoComplete="off"
-        value={focused ? draft : formatSec(value)}
-        className={className}
-        title={title}
-        onFocus={(e) => {
-          setFocused(true)
-          setDraft(formatSec(value))
-          e.target.select()
-        }}
-        onChange={(e) => {
-          setDraft(sanitizeSecondsDraft(e.target.value))
-        }}
-        onBlur={() => {
-          const next = parseSecondsDraft(draft, value)
-          setFocused(false)
-          setDraft(formatSec(next))
-          if (next !== round1(value)) onCommit(next)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.currentTarget.blur()
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault()
-            nudge(STEP_SEC)
-          } else if (e.key === 'ArrowDown') {
-            e.preventDefault()
-            nudge(-STEP_SEC)
-          }
-        }}
-      />
-      <div className="seconds-stepper" role="group" aria-label="Adjust by 0.01 seconds">
-        <button
-          type="button"
-          className="seconds-nudge"
-          aria-label="Increase by 0.01 seconds"
-          title="+0.01s"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => nudge(STEP_SEC)}
-        >
-          ▲
-        </button>
-        <button
-          type="button"
-          className="seconds-nudge"
-          aria-label="Decrease by 0.01 seconds"
-          title="−0.01s"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => nudge(-STEP_SEC)}
-        >
-          ▼
-        </button>
-      </div>
-    </div>
-  )
-}
 
 /** Pause between loop iterations (start→end → wait → repeat). */
 const LOOP_PAUSE_MS = 3000
@@ -527,6 +393,7 @@ export function PracticeSections({
   /** YouTube sections are the piece template — edit locally until Save. */
   const applyYtTemplateLocal = useCallback((next: PracticeSection[]) => {
     const continuous = makeYtContinuous(next)
+    sectionsRef.current = continuous
     setSections(continuous)
     setTemplateDirty(JSON.stringify(continuous) !== savedTemplateJsonRef.current)
   }, [])
@@ -717,6 +584,7 @@ export function PracticeSections({
   }
 
   const updateSection = (id: string, patch: Partial<PracticeSection>) => {
+    const sections = sectionsRef.current
     const idx = sections.findIndex((s) => s.id === id)
     if (idx < 0) return
 
@@ -742,7 +610,8 @@ export function PracticeSections({
   }
 
   const deleteSection = (id: string) => {
-    const next = sections.filter((s) => s.id !== id)
+    if (!window.confirm('Delete this section?')) return
+    const next = sectionsRef.current.filter((s) => s.id !== id)
     applyYtTemplateLocal(next)
     if (takeId && alexia[id]) {
       persistAlexia((prev) => {
@@ -809,62 +678,6 @@ export function PracticeSections({
         [firstId]: { startSec: safeStart, endSec: end },
       }
     })
-  }
-
-  const markYt = (section: PracticeSection, which: 'start' | 'end') => {
-    const idx = sections.findIndex((s) => s.id === section.id)
-    if (idx < 0) return
-    const t = round1(youtubeRef.current?.getCurrentTime() ?? 0)
-
-    if (which === 'start') {
-      if (idx > 0) {
-        setStatus('Start is locked to the previous section’s end.')
-        return
-      }
-      const end = Math.max(section.youtubeEndSec, t + 0.5)
-      updateSection(section.id, { youtubeStartSec: t, youtubeEndSec: end })
-      setStatus(`YouTube start marked at ${formatSec(t)}s — save template when ready`)
-    } else {
-      updateSection(section.id, { youtubeEndSec: t })
-      if (idx + 1 < sections.length) {
-        setStatus(
-          `YouTube end marked at ${formatSec(t)}s — next starts there. Save template when ready.`,
-        )
-      } else {
-        setStatus(`YouTube end marked at ${formatSec(t)}s — save template when ready`)
-      }
-    }
-  }
-
-  const markAlexia = (sectionId: string, which: 'start' | 'end') => {
-    if (!takeId) {
-      setStatus('Select or record a take first.')
-      return
-    }
-    const idx = sections.findIndex((s) => s.id === sectionId)
-    if (idx < 0) return
-    // Always read from the full-take / section player — same audio element.
-    const t = round1(takeRef.current?.getCurrentTime() ?? 0)
-
-    if (which === 'start') {
-      if (idx > 0) {
-        setStatus('Start is locked to the previous section’s end.')
-        return
-      }
-      setAlexiaStartFirst(t)
-      setStatus(
-        `Alexia start marked at ${formatSec(t)}s (from take playback). End defaults to ${formatSec(t + 20)}s until you Mark end.`,
-      )
-    } else {
-      setAlexiaEnd(sectionId, t)
-      if (idx + 1 < sections.length) {
-        setStatus(
-          `Alexia end marked at ${formatSec(t)}s — next section starts there too.`,
-        )
-      } else {
-        setStatus(`Alexia end marked at ${formatSec(t)}s`)
-      }
-    }
   }
 
   const playYtClip = (section: PracticeSection, fromSec?: number) => {
@@ -1006,7 +819,7 @@ export function PracticeSections({
       <p className="compare-tip continuous-tip">
         YouTube cuts are the piece template. Select a take, play it below, then Mark Alexia
         start/end from the take’s current time. Until marked, Alexia Play uses start→+20s.
-        Continuous — each section starts where the last ended. Times are kept to the millisecond; type them or use the nudge buttons (−1s, ±100ms, ±10ms, +1s).
+        Continuous — each section starts where the last ended. Times are kept to the millisecond: open ✏️ Edit to drag the handles, nudge by 10, 50 or 100ms, or tap a selected time again to type it.
         Loop on a clip: play start→end, pause 3s, repeat until Stop (one clip at a time).
       </p>
 
@@ -1087,54 +900,10 @@ export function PracticeSections({
                   <div className="time-block">
                     <div className="time-block-head">
                       <h3>YouTube</h3>
-                      <div className="mark-row">
-                        {!startLocked && (
-                          <button
-                            type="button"
-                            className="btn micro secondary"
-                            onClick={() => markYt(section, 'start')}
-                          >
-                            Mark start
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn micro secondary"
-                          onClick={() => markYt(section, 'end')}
-                        >
-                          Mark end
-                        </button>
-                      </div>
-                    </div>
-                    <div className="time-inputs">
-                      <label>
-                        Start
-                        {startLocked && (
-                          <span className="locked-hint">← prev</span>
-                        )}
-                        <SecondsInput
-                          value={section.youtubeStartSec}
-                          readOnly={startLocked}
-                          className={startLocked ? 'input-readonly' : undefined}
-                          title={
-                            startLocked
-                              ? 'Locked: equals previous section’s YouTube end'
-                              : undefined
-                          }
-                          onCommit={(seconds) =>
-                            updateSection(section.id, { youtubeStartSec: seconds })
-                          }
-                        />
-                      </label>
-                      <label>
-                        End
-                        <SecondsInput
-                          value={section.youtubeEndSec}
-                          onCommit={(seconds) =>
-                            updateSection(section.id, { youtubeEndSec: seconds })
-                          }
-                        />
-                      </label>
+                      <span className="time-readout">
+                        {formatSec(section.youtubeStartSec)}s → {formatSec(section.youtubeEndSec)}s
+                        {startLocked && <span className="locked-hint"> ← prev</span>}
+                      </span>
                     </div>
                     <SectionScrubber
                       startSec={section.youtubeStartSec}
@@ -1147,7 +916,7 @@ export function PracticeSections({
                     />
                   </div>
                   <details className="te-details">
-                    <summary>✏️ Edit YouTube times (milliseconds)</summary>
+                    <summary>✏️ Edit YouTube times</summary>
                     <TimeEditor
                       title={`YouTube — ${section.label}`}
                       items={[
@@ -1182,62 +951,11 @@ export function PracticeSections({
                   <div className="time-block">
                     <div className="time-block-head">
                       <h3>Alexia</h3>
-                      <div className="mark-row">
-                        {!startLocked && (
-                          <button
-                            type="button"
-                            className="btn micro secondary"
-                            disabled={!takeId}
-                            onClick={() => markAlexia(section.id, 'start')}
-                          >
-                            Mark start
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn micro secondary"
-                          disabled={!takeId}
-                          onClick={() => markAlexia(section.id, 'end')}
-                        >
-                          Mark end
-                        </button>
-                      </div>
-                    </div>
-                    <div className="time-inputs">
-                      <label>
-                        Start
-                        {startLocked && (
-                          <span className="locked-hint">← prev</span>
-                        )}
-                        <SecondsInput
-                          value={aStart}
-                          disabled={!takeId}
-                          readOnly={startLocked}
-                          className={startLocked ? 'input-readonly' : undefined}
-                          title={
-                            startLocked
-                              ? 'Locked: equals previous section’s Alexia end'
-                              : undefined
-                          }
-                          onCommit={(seconds) => setAlexiaStartFirst(seconds)}
-                        />
-                      </label>
-                      <label>
-                        End
-                        {aDefault && takeId && (
-                          <span className="locked-hint">default +20s</span>
-                        )}
-                        <SecondsInput
-                          value={aEnd}
-                          disabled={!takeId}
-                          title={
-                            aDefault && takeId
-                              ? 'Default window until you Mark end (start → start+20s)'
-                              : undefined
-                          }
-                          onCommit={(seconds) => setAlexiaEnd(section.id, seconds)}
-                        />
-                      </label>
+                      <span className="time-readout">
+                        {formatSec(aStart)}s → {formatSec(aEnd)}s
+                        {startLocked && <span className="locked-hint"> ← prev</span>}
+                        {aDefault && takeId && <span className="locked-hint"> default +20s</span>}
+                      </span>
                     </div>
                     <SectionScrubber
                       startSec={aStart}
@@ -1253,7 +971,7 @@ export function PracticeSections({
                     />
                   </div>
                   <details className="te-details">
-                    <summary>✏️ Edit Alexia times (milliseconds)</summary>
+                    <summary>✏️ Edit Alexia times</summary>
                     <TimeEditor
                       title={`Alexia — ${section.label}`}
                       items={[
@@ -1273,6 +991,10 @@ export function PracticeSections({
                           getCurrentTime: () => p.getCurrentTime(),
                           pause: () => p.stopClip(),
                           playClip: (a, b) => p.playClip(a, b),
+                          getDuration: () => p.getDuration?.() ?? 0,
+                          releaseClip: () => p.releaseClip?.(),
+                          isSeeking: () => p.isSeeking?.() ?? false,
+                          setExternalEndControl: (on) => p.setExternalEndControl?.(on),
                         }
                       }}
                       onChange={(id, patch) => {
